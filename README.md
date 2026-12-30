@@ -26,7 +26,14 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
   totals and **GST summary**
 - **Automatic dated backups** (first change of each day + daily cron),
   restore from Report tab; manual backup download/restore too
-- Installable on phone home screen (Add to Home Screen)
+- **Installable PWA:** professional icon (molten drop over aluminium ingots),
+  manifest with shortcuts (Production / In-Out / Stock), install prompt on
+  first open + **Install App button on login page and header** — Chrome/Android
+  one-tap install (`beforeinstallprompt`), iPhone Safari Share → Add to
+  Home Screen instructions
+- **Auto-update, no stale cache:** network-first service worker (API never
+  cached), version check on open/focus/every 5 min, open apps auto-reload
+  to the newest deployed version — changes reflect immediately
 - Loading + error/retry fallback (never a blank page), light colour scheme forced for iPhone dark mode
 
 ## Access & safety
