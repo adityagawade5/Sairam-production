@@ -9,7 +9,8 @@
  * offline queue (client), per-employee PINs + login record, edit/undo/trash/
  * activity log, validation, payment ledger, purchase due alerts, party
  * outstanding, daily WhatsApp-ready summary, fixed employee/grade lists,
- * bill date + GST summary, section CSV/PDF, automatic dated backups.
+ * bill date + GST summary, section CSV/PDF, automatic dated backups,
+ * admin-managed production parts list (dropdown for employees).
  * Access: Admin PIN = everything. Employee PIN = add inward/outward +
  * production, view stock. No bills/rates, no edit/delete (server-enforced).
  */
@@ -304,7 +305,7 @@ async function lock(){
 async function load(){
   if(!token){loginView();return}
   try{var j=await api("/api/state");S=j.state;role=j.role;actor=j.actor||role;
-    ["entries","bills","production","employees","trash","activity","logins","backups"]
+    ["entries","bills","production","employees","parts","trash","activity","logins","backups"]
       .forEach(function(k){S[k]=S[k]||[]});
     S.settings=S.settings||{};render();syncQueue();}
   catch(e){if(token&&!e.offline)loginView("Could not load. Check internet and refresh.");
@@ -614,6 +615,95 @@ function employeeField(){
   }
   return '<label>Employee</label><input id="p-name" placeholder="Name" value="'+ed("production","name")+'">';
 }
+
+function partNames(){
+  return (S.parts||[]).map(function(p){return p.name}).filter(Boolean);
+}
+function partField(){
+  var names=partNames();
+  var sel=editing&&editing.kind==="production"?editing.record.part:"";
+  if(sel&&names.indexOf(sel)<0)names=[sel].concat(names);
+  var h='<label>Part / Item</label>';
+  if(names.length){
+    h+='<select id="p-part"><option value="">Select part…</option>'+
+      names.map(function(n){return '<option value="'+esc(n)+'"'+
+        (n===sel?" selected":"")+'>'+esc(n)+'</option>'}).join("")+'</select>';
+  }else{
+    h+='<select id="p-part"><option value="">'+
+      (role==="admin"?"No parts yet — add one below":"No parts yet — ask admin to add parts")+
+      '</option></select>';
+  }
+  if(role==="admin"){
+    h+='<div class="row" style="margin-top:8px"><input id="p-part-new" '+
+      'placeholder="New part name (e.g. Housing Cover)">'+
+      '<button class="ghost" style="flex:0 0 auto" onclick="addPartInline()">+ Add part</button></div>';
+  }
+  return h;
+}
+function captureProdForm(){
+  var g=function(id){return $(id)?$(id).value:""};
+  return {name:g("p-name"),date:g("p-date"),part:g("p-part"),
+    ok:g("p-ok"),rej:g("p-rej"),rem:g("p-rem"),shift:window._shift};
+}
+function restoreProdForm(f,part){
+  var set=function(id,v){if($(id)&&v!=="")$(id).value=v};
+  set("p-name",f.name);set("p-date",f.date);set("p-ok",f.ok);
+  set("p-rej",f.rej);set("p-rem",f.rem);
+  if(part&&$("p-part"))$("p-part").value=part;
+  else set("p-part",f.part);
+}
+async function partApi(body,msg){
+  await api("/api/parts","POST",body);await load();if(msg)toast(msg);
+}
+async function addPartInline(){
+  var name=$("p-part-new").value.trim();
+  if(!name)return toast("Enter new part name");
+  var form=captureProdForm();
+  try{await partApi({action:"add",name:name});
+    restoreProdForm(form,name);
+    toast("Part added: "+name+" — now selected");}
+  catch(e){toast(e.message);restoreProdForm(form,"")}
+}
+async function addPartManage(){
+  var name=$("part-new").value.trim();
+  if(!name)return toast("Enter part name");
+  try{await partApi({action:"add",name:name},"Part added: "+name)}
+  catch(e){toast(e.message)}
+}
+async function renamePart(id,oldName){
+  var name=prompt("Rename part:",oldName);
+  if(name==null)return;name=name.trim();
+  if(!name)return toast("Part name cannot be empty");
+  try{await partApi({action:"rename",id:id,name:name},
+    "Part renamed — old production records updated too")}
+  catch(e){toast(e.message)}
+}
+async function deletePart(id,name){
+  if(!confirm("Delete part \""+name+"\" from the list?\\n"+
+    "Old production records will stay as they are."))return;
+  try{await partApi({action:"delete",id:id},"Part deleted: "+name)}
+  catch(e){toast(e.message)}
+}
+function partsCard(){
+  if(role!=="admin")return "";
+  var counts={};
+  S.production.forEach(function(p){counts[p.part]=(counts[p.part]||0)+(+p.ok||0)});
+  return '<div class="card"><h2>Parts list (admin)</h2>'+
+    '<p style="color:var(--muted);margin-top:-6px;font-size:13px">'+
+    'Employees select the part from this list in production entry.</p>'+
+    ((S.parts||[]).length?(S.parts||[]).map(function(pt){
+      return '<div class="item"><div class="grow"><div class="t">'+esc(pt.name)+'</div>'+
+        '<div class="s">'+(counts[pt.name]||0)+' OK produced (all time)</div></div>'+
+        '<button class="ghost small" onclick="renamePart(\\''+pt.id+'\\',\\''+
+          esc(pt.name).replace(/'/g,"\\\\'")+'\\')">Rename</button>'+
+        '<button class="danger small" onclick="deletePart(\\''+pt.id+'\\',\\''+
+          esc(pt.name).replace(/'/g,"\\\\'")+'\\')">Delete</button></div>'}).join("")
+      :'<p class="empty">No parts yet. Add your first part below.</p>')+
+    '<div class="row" style="margin-top:12px"><input id="part-new" '+
+    'placeholder="New part name">'+
+    '<button class="primary" style="flex:0 0 auto" onclick="addPartManage()">+ Add</button></div></div>';
+}
+
 function vProduction(){
   var d=prodOn(today(),"day"),n=prodOn(today(),"night");
   var list=S.production.slice().reverse().filter(function(p){
@@ -632,7 +722,7 @@ function vProduction(){
     '<button data-t="night">☾ Night shift</button></div>'+
     '<div class="row"><div>'+employeeField()+'</div>'+
     '<div><label>Date</label><input id="p-date" type="date" value="'+ed("production","date")+'"></div></div>'+
-    '<label>Part / Item</label><input id="p-part" placeholder="Part name" value="'+ed("production","part")+'">'+
+    partField()+
     '<div class="row"><div><label>OK quantity</label><input id="p-ok" type="number" inputmode="numeric" value="'+ed("production","ok")+'"></div>'+
     '<div><label>Reject quantity</label><input id="p-rej" type="number" inputmode="numeric" placeholder="0" value="'+ed("production","reject")+'"></div></div>'+
     '<label>Remarks</label><input id="p-rem" placeholder="Optional" value="'+ed("production","remarks")+'">'+
@@ -645,6 +735,7 @@ function vProduction(){
         '<div class="s">Reject '+pct+'%</div></div><span class="amt">'+e.ok+' OK</span>'+
         '<span class="badge '+(pct>10?"b-red":"b-grey")+'">'+e.rej+' rej</span></div>'}).join("")
       :'<p class="empty">No production yet.</p>')+'</div>'+
+    partsCard()+
     '<div class="card"><h2>History</h2>'+searchBox("Search employee or part…")+
     '<div class="row" style="margin-top:10px"><div class="chips">'+
     [["all","All shifts"],["day","☀ Day"],["night","☾ Night"]].map(function(x){
@@ -663,8 +754,11 @@ function vProduction(){
 }
 function addProd(){
   var ok=+$("p-ok").value||0,rej=+$("p-rej").value||0;
-  if(!$("p-name").value.trim()||!$("p-part").value.trim())
-    return toast("Employee and part are required");
+  if(!$("p-name").value.trim())return toast("Employee is required");
+  if(!$("p-part").value.trim())
+    return toast(role==="admin"
+      ?"Select a part, or add a new part above"
+      :"Select a part from the list");
   if(ok<0||rej<0||(ok===0&&rej===0))
     return toast("Enter OK / reject quantity (at least one more than 0)");
   var rec={id:editing&&editing.kind==="production"?editing.id:uid(),
@@ -897,7 +991,7 @@ async function restoreDated(date){
 }
 function backup(){download("sairam-backup-"+today()+".json",
   JSON.stringify({entries:S.entries,bills:S.bills,production:S.production,
-    settings:S.settings},null,2),"application/json");toast("Backup downloaded")}
+    parts:S.parts,settings:S.settings},null,2),"application/json");toast("Backup downloaded")}
 function restore(input){
   var f=input.files[0];if(!f)return;
   f.text().then(async function(t){var j=JSON.parse(t);
@@ -941,7 +1035,8 @@ const uid = () => "r" + Date.now().toString(36) +
   Math.random().toString(36).slice(2, 9);
 
 const EMPTY = { entries: [], bills: [], production: [], settings: {},
-  employees: [], trash: [], activity: [], logins: [], backups: [], version: 0 };
+  employees: [], parts: [], trash: [], activity: [], logins: [], backups: [],
+  version: 0 };
 
 // Storage adapter, set per-request inside the Durable Object. All API
 // requests run serialized in one Durable Object (blockConcurrencyWhile),
@@ -955,6 +1050,27 @@ function normalize(state) {
   for (const k of ["entries","bills","production","employees","trash",
                    "activity","logins","backups"])
     if (!Array.isArray(s[k])) s[k] = [];
+  // Parts list: seed once from existing production part names (old data had
+  // no list). An existing empty array means admin deleted all — don't reseed.
+  if (!Array.isArray(state && state.parts)) {
+    const seen = new Set();
+    s.parts = [];
+    for (const p of s.production) {
+      const name = cleanName(p.part);
+      if (name && !seen.has(name.toLowerCase())) {
+        seen.add(name.toLowerCase());
+        s.parts.push({ id: "part-" + s.parts.length + "-" +
+          name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name });
+      }
+    }
+  } else {
+    const seen = new Set();
+    s.parts = s.parts
+      .map((p, i) => ({ id: cleanName(p && p.id) || "part-" + i,
+                        name: cleanName(p && p.name) }))
+      .filter((p) => p.name && !seen.has(p.name.toLowerCase()) &&
+                     seen.add(p.name.toLowerCase()));
+  }
   s.settings = s.settings || {};
   s.version = +s.version || 0;
   s.entries.forEach((e, i) => {
@@ -969,6 +1085,10 @@ function normalize(state) {
     const emp = s.employees.find(
       (e) => e.name.toLowerCase() === cleanName(p.name).toLowerCase());
     p.name = emp ? emp.name : titleName(p.name);
+    p.part = cleanName(p.part);
+    const pt = s.parts.find(
+      (x) => x.name.toLowerCase() === p.part.toLowerCase());
+    if (pt) p.part = pt.name;
   });
   s.bills.forEach((b, i) => {
     b.id = b.id || "legacy-bills-" + i;
@@ -1111,6 +1231,18 @@ function validate(state, kind, raw, session, excludeId) {
       r.name = emp ? emp.name : titleName(r.name);
     }
     if (!r.name || !r.part) return { error: "Employee and part are required" };
+    const knownPart = state.parts.find(
+      (x) => x.name.toLowerCase() === r.part.toLowerCase());
+    if (knownPart) {
+      r.part = knownPart.name; // canonical spelling from the parts list
+    } else if (session.role === "admin") {
+      // Admin inline-add: a new part typed in production joins the list.
+      state.parts.push({ id: uid(), name: r.part });
+    } else {
+      return { error: state.parts.length
+        ? "Select a part from the list"
+        : "No parts added yet. Ask admin to add parts." };
+    }
     if (r.ok < 0 || r.reject < 0 || (r.ok === 0 && r.reject === 0))
       return { error: "Enter OK / reject quantity (at least one more than 0)" };
   } else {
@@ -1443,6 +1575,56 @@ async function handleApi(req, env) {
       return json({ error: "Unknown operation" }, 400);
     }
 
+
+    // Production parts list — admin manages, employees select from it.
+    if (path === "/api/parts" && req.method === "POST") {
+      if (!isAdmin) return json({ error: "Admin only" }, 403);
+      const body = await req.json().catch(() => ({}));
+      const state = await getState(env);
+      await autoBackup(env, state);
+      const name = cleanName(body.name);
+      if (body.action === "add") {
+        if (!name) return json({ error: "Part name is required" }, 400);
+        if (state.parts.some((p) =>
+            p.name.toLowerCase() === name.toLowerCase()))
+          return json({ error: "Part \"" + name + "\" already exists" }, 400);
+        const part = { id: uid(), name };
+        state.parts.push(part);
+        await commit(env, state, actor, "Part added", name);
+        return json({ ok: true, id: part.id, name });
+      }
+      const part = state.parts.find((p) => p.id === body.id);
+      if (!part) return json({ error: "Part not found" }, 404);
+      if (body.action === "rename") {
+        if (!name) return json({ error: "Part name is required" }, 400);
+        if (state.parts.some((p) => p.id !== part.id &&
+            p.name.toLowerCase() === name.toLowerCase()))
+          return json({ error: "Part \"" + name + "\" already exists" }, 400);
+        const old = part.name;
+        part.name = name;
+        // Keep history consistent: rename in production + trash records too
+        for (const rec of state.production)
+          if (cleanName(rec.part).toLowerCase() === old.toLowerCase()) {
+            rec.part = name;
+            rec.rev = (+rec.rev || 1) + 1;
+            rec.updatedBy = actor; rec.updatedAt = nowISO();
+          }
+        for (const t of state.trash)
+          if (t.kind === "production" && t.record &&
+              cleanName(t.record.part).toLowerCase() === old.toLowerCase())
+            t.record.part = name;
+        await commit(env, state, actor, "Part renamed", old + " → " + name);
+        return json({ ok: true, id: part.id, name });
+      }
+      if (body.action === "delete") {
+        state.parts = state.parts.filter((p) => p.id !== part.id);
+        // Old production records keep the part name; only the list changes.
+        await commit(env, state, actor, "Part deleted", part.name);
+        return json({ ok: true });
+      }
+      return json({ error: "Unknown action" }, 400);
+    }
+
     if (path === "/api/employees" && req.method === "POST") {
       if (!isAdmin) return json({ error: "Admin only" }, 403);
       const body = await req.json().catch(() => ({}));
@@ -1548,7 +1730,7 @@ async function handleApi(req, env) {
       // Records/settings from snapshot; credentials + employee PINs stay current
       state.entries = snap.entries; state.bills = snap.bills;
       state.production = snap.production; state.settings = snap.settings;
-      state.trash = snap.trash;
+      state.parts = snap.parts; state.trash = snap.trash;
       await commit(env, state, actor, "Backup restored", date);
       return json({ ok: true });
     }
@@ -1562,6 +1744,7 @@ async function handleApi(req, env) {
       const snap = normalize(data);
       state.entries = snap.entries; state.bills = snap.bills;
       state.production = snap.production; state.settings = snap.settings;
+      state.parts = snap.parts;
       await commit(env, state, actor, "Backup file restored", "");
       return json({ ok: true });
     }
@@ -1582,6 +1765,7 @@ async function handleApi(req, env) {
       state.sessEpoch = old.sessEpoch; state.employees = old.employees;
       state.trash = old.trash; state.activity = old.activity;
       state.logins = old.logins; state.backups = old.backups;
+      if (!Array.isArray(incoming.parts)) state.parts = old.parts;
       state.version = old.version;
       await commit(env, state, actor, "Data saved (legacy)", "");
       return json({ ok: true, version: state.version });

@@ -16,6 +16,10 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
 - **Payment ledger**: every payment with date, mode (cash/UPI/bank/cheque),
   note and who recorded it; partial-payment history per bill
 - Employee day/night production (OK / reject), employee totals, reject %
+- **Parts list (admin-managed):** add / rename / delete part names in
+  Production tab (rename updates old records, delete keeps history);
+  production entry part is a dropdown from this list, admin can add a
+  new part inline in the entry form, employees select from the list only
 - **Edit** any record (admin), **delete goes to Trash with Undo/Restore**,
   permanent delete from Trash, full **activity log** (who did what, when)
 - Reports: section + date-range PDF (Print → Save as PDF) and CSV for Excel,
