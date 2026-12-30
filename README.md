@@ -26,7 +26,7 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
   totals and **GST summary**
 - **Automatic dated backups** (first change of each day + daily cron),
   restore from Report tab; manual backup download/restore too
-- **Installable PWA:** professional icon (molten drop over aluminium ingots),
+- **Installable PWA:** company SC logo icon (white SC on dark charcoal, generated from the company logo),
   manifest with shortcuts (Production / In-Out / Stock), install prompt on
   first open + **Install App button on login page and header** — Chrome/Android
   one-tap install (`beforeinstallprompt`), iPhone Safari Share → Add to
