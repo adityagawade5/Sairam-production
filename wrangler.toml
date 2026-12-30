@@ -1,0 +1,8 @@
+name = "sairam-stock"
+main = "worker.js"
+compatibility_date = "2026-12-30"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "DATA"
+id = "a801b66ad22d4c8d8ce41f7a54b115cd"
