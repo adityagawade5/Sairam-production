@@ -23,7 +23,7 @@
  */
 
 // App version — bump on every deploy; open apps auto-reload to it.
-const VERSION = "v2026-12-31-pwa8";
+const VERSION = "v2026-12-31-pwa9";
 
 // PWA icons generated from company SC logo (white SC on dark charcoal)
 const ICON_192 =
@@ -1768,10 +1768,12 @@ function vReport(){
     '" onchange="F.from=this.value;render()"></div>'+
     '<div><label>To</label><input type="date" value="'+esc(F.to)+
     '" onchange="F.to=this.value;render()"></div></div>'+
-    '<div class="row" style="margin-top:14px"><button class="primary" onclick="window.print()">⎙ PDF / Print</button>'+
+    '<button class="primary wide" onclick="savePDF()">↓ Save PDF</button>'+
+    '<div class="row" style="margin-top:10px">'+
+    '<button class="ghost" onclick="viewPDF()">View PDF</button>'+
     '<button class="ghost" onclick="downloadCSV()">↓ CSV (Excel)</button></div>'+
-    '<p style="color:var(--muted);font-size:13px">PDF/CSV follow the selected section and date range. '+
-    'For PDF: tap PDF / Print, then choose “Save as PDF”.</p></div>';
+    '<p style="color:var(--muted);font-size:13px">Save PDF opens the share sheet — '+
+    'choose “Save to Files”. PDF/CSV follow the selected section and date range.</p></div>';
   h+='<div class="card"><h2>Sairam Castalloy — Report</h2>'+
     '<p style="color:var(--muted);margin-top:-6px">'+new Date().toLocaleString("en-IN")+
     (F.from||F.to?' · '+(F.from||"…")+' to '+(F.to||"…"):"")+'</p>';
@@ -1894,10 +1896,215 @@ function table(head,rows){
     return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>'}).join("")+'</tr>'}).join("")+
     '</table></div>';
 }
-function download(name,text,type){
+function downloadBlob(name,blob){
   var a=document.createElement("a");
-  a.href=URL.createObjectURL(new Blob([text],{type:type}));a.download=name;a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
+  a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},10000);
+}
+function download(name,text,type){
+  downloadBlob(name,new Blob([text],{type:type}));
+}
+// ----- PDF save (real PDF file, no print dialog) ---------------------------
+// window.print() "Save as PDF" does not save reliably in the iPhone
+// installed app, so the report is built as an actual PDF file here and
+// handed to the share sheet (Save to Files) or downloaded directly.
+function pdfClean(t){
+  t=String(t==null?"":t).replace(/₹/g,"Rs. ").replace(/—/g,"-")
+    .replace(/–/g,"-").replace(/·/g,"|").replace(/×/g,"x")
+    .replace(/−/g,"-").replace(/…/g,"...");
+  var out="";
+  for(var i=0;i<t.length;i++){
+    var c=t.charAt(i),code=t.charCodeAt(i);
+    if(code<32||code>126)c=" ";
+    if(c==="\\\\"||c==="("||c===")")out+="\\\\";
+    out+=c;
+  }
+  return out;
+}
+function pdfDoc(){
+  var pages=[[]],y=800;
+  var doc={};
+  function ops(){return pages[pages.length-1]}
+  function newPage(){pages.push([]);y=800}
+  doc.ensure=function(h){if(y-h<48)newPage()};
+  doc.text=function(t,size,bold,x){
+    doc.ensure(size+6);
+    ops().push("BT /"+(bold?"F2":"F1")+" "+size+" Tf "+
+      (x||40)+" "+y+" Td ("+pdfClean(t)+") Tj ET");
+    y-=size+5;
+  };
+  doc.para=function(t,size){
+    var words=String(t).split(" "),line="",max=Math.floor(515/(size*0.52));
+    words.forEach(function(w){
+      if((line+" "+w).trim().length>max){doc.text(line.trim(),size,false);line=w}
+      else line+=" "+w;
+    });
+    if(line.trim())doc.text(line.trim(),size,false);
+  };
+  doc.heading=function(t){y-=8;doc.ensure(46);doc.text(t,12,true);y-=2};
+  doc.row=function(cells,widths,bold,size){
+    doc.ensure(size+7);
+    var x=40;
+    cells.forEach(function(c,i){
+      var max=Math.max(3,Math.floor(widths[i]/(size*0.52))-1);
+      var t=String(c==null?"":c);
+      if(t.length>max)t=t.slice(0,Math.max(1,max-2))+"..";
+      ops().push("BT /"+(bold?"F2":"F1")+" "+size+" Tf "+x+" "+y+
+        " Td ("+pdfClean(t)+") Tj ET");
+      x+=widths[i];
+    });
+    y-=size+5;
+    if(bold){
+      ops().push("0.75 g 40 "+(y+3)+" m 555 "+(y+3)+" l S 0 g");
+      y-=3;
+    }
+  };
+  doc.table=function(head,rows){
+    if(!rows.length){doc.text("No records.",9,false);return}
+    var widths=head.map(function(h,i){
+      var m=String(h).length;
+      rows.forEach(function(r){m=Math.max(m,String(r[i]==null?"":r[i]).length)});
+      return Math.min(30,Math.max(7,m));
+    });
+    var total=widths.reduce(function(a,w){return a+w},0);
+    widths=widths.map(function(w){return Math.floor(w/total*515)});
+    var size=head.length>7?7.5:8.5;
+    doc.row(head,widths,true,size);
+    rows.forEach(function(r){doc.row(r,widths,false,size)});
+  };
+  doc.build=function(){
+    pages.forEach(function(pg,i){
+      pg.push("BT /F1 8 Tf 40 30 Td (Sairam Castalloy - page "+
+        (i+1)+" of "+pages.length+") Tj ET");
+    });
+    var objs=[];
+    objs[1]="<< /Type /Catalog /Pages 2 0 R >>";
+    var kids=pages.map(function(_,i){return (5+i*2)+" 0 R"}).join(" ");
+    objs[2]="<< /Type /Pages /Kids ["+kids+"] /Count "+pages.length+" >>";
+    objs[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "+
+      "/Encoding /WinAnsiEncoding >>";
+    objs[4]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold "+
+      "/Encoding /WinAnsiEncoding >>";
+    pages.forEach(function(pg,i){
+      var content=pg.join("\\n");
+      objs[5+i*2]="<< /Type /Page /Parent 2 0 R "+
+        "/MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R "+
+        "/F2 4 0 R >> >> /Contents "+(6+i*2)+" 0 R >>";
+      objs[6+i*2]="<< /Length "+content.length+" >>\\nstream\\n"+
+        content+"\\nendstream";
+    });
+    var out="%PDF-1.4\\n",offsets=[0];
+    for(var n=1;n<objs.length;n++){
+      offsets[n]=out.length;
+      out+=n+" 0 obj\\n"+objs[n]+"\\nendobj\\n";
+    }
+    var xref=out.length;
+    out+="xref\\n0 "+objs.length+"\\n0000000000 65535 f \\n";
+    for(var m=1;m<objs.length;m++){
+      var off=String(offsets[m]);
+      while(off.length<10)off="0"+off;
+      out+=off+" 00000 n \\n";
+    }
+    out+="trailer\\n<< /Size "+objs.length+" /Root 1 0 R >>\\n"+
+      "startxref\\n"+xref+"\\n%%EOF";
+    return new Blob([out],{type:"application/pdf"});
+  };
+  return doc;
+}
+function reportPdfBlob(){
+  var rd=reportData(),entries=rd.entries,bills=rd.bills,prod=rd.prod;
+  var show=function(k){return F.rtype==="all"||F.rtype===k};
+  var doc=pdfDoc();
+  doc.text("Sairam Castalloy - Report",16,true);
+  doc.para(new Date().toLocaleString("en-IN")+
+    (F.from||F.to?" | "+(F.from||"...")+" to "+(F.to||"..."):"")+
+    " | Section: "+F.rtype,9);
+  if(show("stock")){
+    doc.heading("Stock by grade");
+    doc.table(["Material","Grade","Stock"],
+      stockRows().map(function(r){return[r.material,r.grade,kg(r.qty)]}));
+  }
+  if(show("entries")){
+    var ti=entries.filter(function(e){return e.type==="inward"})
+      .reduce(function(a,e){return a+(+e.qty||0)},0);
+    var to=entries.filter(function(e){return e.type==="outward"})
+      .reduce(function(a,e){return a+(+e.qty||0)},0);
+    doc.heading("Inward / Outward (dispatch)");
+    doc.table(["Date","Type","Part","Wt/pc","Pcs","Material","Grade","Total qty","Party"],
+      entries.map(function(e){return[e.date,
+        e.type==="outward"?"dispatch":e.type,e.part||"-",
+        +e.weightPerPiece>0?kg(e.weightPerPiece):"-",
+        +e.pieces>0?e.pieces:"-",e.material,normGrade(e.grade),kg(e.qty),e.party]}));
+    doc.para("Totals: Inward "+kg(ti)+" | Dispatch (outward) "+kg(to)+
+      " - dispatch does not deduct raw stock",9);
+    doc.heading("Production vs Dispatch (ready stock)");
+    doc.table(["Part","Produced OK","Dispatch pcs","Dispatch kg","Balance pcs"],
+      dispatchRows().map(function(r){return[r.part,r.produced,r.dispatched,
+        kg(r.dispatchKg),r.balance]}));
+  }
+  if(role==="admin"&&show("bills")){
+    var sale=bills.filter(function(b){return b.type==="sale"});
+    var pur=bills.filter(function(b){return b.type==="purchase"});
+    var sum=function(list,f){return list.reduce(function(a,b){return a+f(b)},0)};
+    var gst={};
+    bills.forEach(function(b){var k=b.type+" "+(b.gstRate||0)+"%";
+      if(!gst[k])gst[k]={taxable:0,gst:0,total:0};
+      gst[k].total+=+b.amount||0;gst[k].gst+=gstOf(b);
+      gst[k].taxable+=(+b.amount||0)-gstOf(b)});
+    doc.heading("Sale / Purchase");
+    doc.table(["Bill date","Type","Party","Bill","Amount","GST","Paid","Pending","Due"],
+      bills.map(function(b){return[b.date||"",b.type,b.party,b.bill,inr(b.amount),
+        inr(gstOf(b)),inr(paidOf(b)),inr(pending(b)),b.due]}));
+    doc.para("Sale: "+inr(sum(sale,function(b){return +b.amount||0}))+
+      " | pending "+inr(sum(sale,pending))+" | Purchase: "+
+      inr(sum(pur,function(b){return +b.amount||0}))+
+      " | pending "+inr(sum(pur,pending)),9);
+    doc.heading("GST summary");
+    doc.table(["Type / Rate","Taxable","GST","Total"],
+      Object.keys(gst).sort().map(function(k){
+        return[k,inr(gst[k].taxable),inr(gst[k].gst),inr(gst[k].total)]}));
+  }
+  if(show("production")){
+    var ok=prod.reduce(function(a,p){return a+(+p.ok||0)},0);
+    var rj=prod.reduce(function(a,p){return a+(+p.reject||0)},0);
+    var usedKg=prod.reduce(function(a,p){return a+(+p.consumedKg||0)},0);
+    doc.heading("Production");
+    doc.table(["Date","Shift","Employee","Part","OK","Reject","Wt/pc","Material used"],
+      prod.map(function(p){return[p.date,p.shift,p.name,p.part,p.ok,p.reject,
+        +p.weightPerPiece>0?kg(p.weightPerPiece):"-",
+        +p.consumedKg>0?kg(p.consumedKg)+" "+normGrade(p.stockGrade):"-"]}));
+    doc.para("Totals: "+ok+" OK | "+rj+" reject ("+
+      (ok+rj?Math.round(rj/(ok+rj)*100):0)+"% reject) | Material used "+
+      kg(round3(usedKg)),9);
+  }
+  return doc.build();
+}
+function pdfFileName(){return "sairam-"+F.rtype+"-report-"+today()+".pdf"}
+async function savePDF(){
+  try{
+    var blob=reportPdfBlob(),name=pdfFileName(),file=null;
+    try{file=new File([blob],name,{type:"application/pdf"})}catch(e){}
+    var mobile=/iPhone|iPad|iPod|Android/.test(navigator.userAgent);
+    if(mobile&&file&&navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:"Sairam Castalloy Report"});
+      toast("PDF ready");
+      return;
+    }
+    downloadBlob(name,blob);
+    toast("PDF downloaded");
+  }catch(e){
+    if(e&&e.name==="AbortError")toast("PDF save cancelled");
+    else toast("PDF save failed - View PDF try karo");
+  }
+}
+function viewPDF(){
+  try{
+    var url=URL.createObjectURL(reportPdfBlob());
+    var w=window.open(url,"_blank");
+    if(!w)toast("View blocked - Save PDF use karo");
+    setTimeout(function(){URL.revokeObjectURL(url)},60000);
+  }catch(e){toast("PDF open failed - Save PDF try karo")}
 }
 function csv(rows){return rows.map(function(r){return r.map(function(c){
   return '"'+String(c==null?"":c).replace(/"/g,'""')+'"'}).join(",")}).join("\\n")}
@@ -2025,7 +2232,7 @@ window.addEventListener("popstate",function(){
   if(!token)loginView();else render()});
 
 // ----- PWA install + auto-update -------------------------------------------
-var APP_VERSION="v2026-12-31-pwa8";
+var APP_VERSION="v2026-12-31-pwa9";
 function isStandalone(){
   return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||
     window.navigator.standalone===true;
@@ -2521,7 +2728,7 @@ export class StockDO {
 // API calls are never cached. New version -> skipWaiting + claim ->
 // page reloads itself via controllerchange, so changes show immediately.
 const SW_JS = `
-const CACHE = "sairam-v2026-12-31-pwa8";
+const CACHE = "sairam-v2026-12-31-pwa9";
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);

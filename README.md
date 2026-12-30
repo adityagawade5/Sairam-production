@@ -41,7 +41,10 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
   employees select from the list only
 - **Edit** any record (admin), **delete goes to Trash with Undo/Restore**,
   permanent delete from Trash, full **activity log** (who did what, when)
-- Reports: section + date-range PDF (Print → Save as PDF) and CSV for Excel,
+- Reports: section + date-range **Save PDF** — builds a real PDF file in
+  the app (no print dialog, which does not save reliably in the iPhone
+  installed app) and opens the share sheet on phones (**Save to Files**),
+  downloads directly on desktop; **View PDF** preview and CSV for Excel,
   totals and **GST summary**
 - **Automatic dated backups** (first change of each day + daily cron),
   restore from Report tab; manual backup download/restore too
