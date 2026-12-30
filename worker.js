@@ -17,10 +17,12 @@
  * network-first service worker + version check + auto-reload (no stale cache).
  * Access: Admin PIN = everything. Employee PIN = add inward/outward +
  * production, view stock. No bills/rates, no edit/delete (server-enforced).
+ * Outward can name a part: pieces x part weight/pc = total kg deducted
+ * (part optional — plain material outward in kg still works).
  */
 
 // App version — bump on every deploy; open apps auto-reload to it.
-const VERSION = "v2026-12-30-pwa6";
+const VERSION = "v2026-12-31-pwa7";
 
 // PWA icons generated from company SC logo (white SC on dark charcoal)
 const ICON_192 =
@@ -1011,6 +1013,7 @@ function render(){
   ["e-date","p-date","b-date","pay-date"].forEach(function(id){
     if($(id)&&!$(id).value)$(id).value=today()});
   if(tab==="production"&&typeof updateProdCalc==="function")updateProdCalc();
+  if(tab==="entries"&&typeof updateEntryCalc==="function")updateEntryCalc();
   if($("b-due")&&!$("b-due").value){
     var d=new Date();d.setDate(d.getDate()+30);$("b-due").value=d.toISOString().slice(0,10)}
 }
@@ -1022,7 +1025,8 @@ function wireSeg(id,key){
   btns.forEach(function(b){
     b.classList.toggle("on",b.dataset.t===window[key]);
     b.onclick=function(){window[key]=b.dataset.t;
-      btns.forEach(function(x){x.classList.toggle("on",x===b)})};
+      btns.forEach(function(x){x.classList.toggle("on",x===b)});
+      if(id==="eSeg"&&typeof updateEntryCalc==="function")updateEntryCalc()};
   });
 }
 function go(t){tab=t;F.q="";editing=null;payFor=null;render();window.scrollTo(0,0)}
@@ -1074,7 +1078,7 @@ function vHome(){
   if(queue.length)h+='<div class="card"><h2>⏳ Offline queue ('+queue.length+')</h2>'+
     queue.map(function(op){var r=op.record||{};
       return '<div class="item"><div class="grow"><div class="t">'+esc(op.kind)+' · '+esc(op.op)+'</div>'+
-      '<div class="s">'+esc(r.material||r.party||r.part||"")+' '+esc(r.qty||r.amount||r.ok||"")+'</div></div></div>'}).join("")+
+      '<div class="s">'+esc(r.part||r.material||r.party||"")+' '+esc(r.qty||r.amount||r.ok||"")+'</div></div></div>'}).join("")+
     '<button class="primary wide" onclick="syncQueue()">Sync now</button></div>';
   h+='<div class="card"><h2>Daily summary</h2><p style="white-space:pre-line;margin:0 0 12px">'+
     esc(dailySummary())+'</p>'+
@@ -1123,17 +1127,38 @@ function gradeOptions(sel){
 function vEntries(){
   var list=S.entries.slice().reverse().filter(function(e){
     return (F.type==="all"||e.type===F.type)&&
-      match(e.material+" "+e.grade+" "+e.party+" "+e.date)});
+      match(e.material+" "+e.grade+" "+e.party+" "+e.date+" "+(e.part||""))});
   var mats=[...new Set(S.entries.map(function(e){return e.material}).filter(Boolean))];
   return '<div class="card"><h2>'+(editing&&editing.kind==="entries"?"Edit entry":"Add entry")+'</h2>'+
     editBar("entries")+
     '<div class="seg" id="eSeg"><button data-t="inward">↓ Inward (received)</button>'+
     '<button data-t="outward">↑ Outward (sent)</button></div>'+
+    '<div id="e-partbox" style="display:none">'+
+    '<label>Part (outward only, optional)</label>'+
+    '<select id="e-part" onchange="updateEntryCalc()">'+
+    '<option value="">No part — material only (kg)</option>'+
+    (S.parts||[]).map(function(pt){
+      var sel=editing&&editing.kind==="entries"&&editing.record.part&&
+        editing.record.part.toLowerCase()===pt.name.toLowerCase();
+      return '<option value="'+esc(pt.name)+'"'+(sel?" selected":"")+'>'+
+        esc(partLabel(pt))+'</option>'}).join("")+
+    (editing&&editing.kind==="entries"&&editing.record.part&&
+      !partByName(editing.record.part)
+      ?'<option value="'+esc(editing.record.part)+'" selected>'+
+        esc(editing.record.part)+' — '+kg(editing.record.weightPerPiece)+'/pc</option>':"")+
+    '</select>'+
+    '<div class="row"><div><label>Pieces (qty)</label>'+
+    '<input id="e-pcs" type="number" inputmode="numeric" placeholder="0" '+
+    'oninput="updateEntryCalc()" value="'+ed("entries","pieces")+'"></div>'+
+    '<div><label>Weight per piece</label>'+
+    '<input id="e-wtpc" readonly placeholder="—"></div></div>'+
+    '<p id="e-calc" style="color:var(--muted);font-size:13px;margin:8px 0 0"></p>'+
+    '</div>'+
     '<label>Material</label><input id="e-mat" list="mats" placeholder="e.g. Aluminium Alloy" value="'+ed("entries","material")+'">'+
     '<datalist id="mats">'+mats.map(function(m){return '<option value="'+esc(m)+'">'}).join("")+'</datalist>'+
     '<div class="row"><div><label>Grade (fixed list)</label><select id="e-grade">'+
     gradeOptions(editing&&editing.kind==="entries"?editing.record.grade:"LM6")+'</select></div>'+
-    '<div><label>Quantity (kg)</label><input id="e-qty" type="number" inputmode="decimal" placeholder="0" value="'+ed("entries","qty")+'"></div></div>'+
+    '<div><label>Quantity (kg)</label><input id="e-qty" type="number" inputmode="decimal" placeholder="0" oninput="updateEntryCalc()" value="'+ed("entries","qty")+'"></div></div>'+
     '<div id="e-grade-other" style="display:none"><label>Other grade name</label>'+
     '<input id="e-grade-custom" placeholder="e.g. LM30"></div>'+
     '<div class="row"><div><label>Party / Supplier</label><input id="e-party" placeholder="Name" value="'+ed("entries","party")+'"></div>'+
@@ -1147,33 +1172,88 @@ function vEntries(){
         (t==="all"?"All":t)+'</button>'}).join("")+'</div>'+
     (list.length?list.map(function(e){
       return '<div class="item"><span class="badge '+(e.type==="inward"?"b-in":"b-out")+'">'+
-        e.type+'</span><div class="grow"><div class="t">'+esc(e.material)+' · '+esc(normGrade(e.grade)||"-")+'</div>'+
+        e.type+'</span><div class="grow"><div class="t">'+
+        (e.part?esc(e.part)+' · ':"")+esc(e.material)+' · '+esc(normGrade(e.grade)||"-")+'</div>'+
+        (e.part?'<div class="s">Part: '+esc(e.part)+' · '+(+e.pieces||0)+' pcs × '+
+          kg(e.weightPerPiece)+'/pc = '+kg(e.qty)+' total</div>':"")+
         '<div class="s">'+esc(e.date)+' · '+esc(e.party||"-")+
         (role==="admin"&&e.rate?' · '+inr(e.rate)+'/kg':"")+
         (e.createdBy?' · by '+esc(e.createdBy):"")+'</div></div>'+
         '<span class="amt">'+(e.type==="inward"?"+":"−")+kg(e.qty)+'</span>'+
         editBtns("entries",e)+'</div>'}).join(""):'<p class="empty">No entries.</p>')+'</div>';
 }
-function addEntry(){
-  var qty=+$("e-qty").value,mat=$("e-mat").value.trim();
-  var grade=$("e-grade").value;
-  if(grade==="Other"){grade=normGrade(prompt("Enter grade name (e.g. LM30):")||"");
-    if(!grade)return toast("Grade is required")}
-  if(!mat||!(qty>0))return toast("Material and quantity (more than 0) are required");
+function entryPart(){
+  var sel=$("e-part")?$("e-part").value:"";
+  if(!sel)return null;
+  var pt=partByName(sel);
+  if(pt)return pt;
+  if(editing&&editing.kind==="entries"&&editing.record.part&&
+     editing.record.part.toLowerCase()===sel.toLowerCase())
+    return {name:editing.record.part,weightKg:+editing.record.weightPerPiece||0,
+      grade:editing.record.grade,material:editing.record.material};
+  return {name:sel,weightKg:0,grade:"",material:""};
+}
+function updateEntryCalc(){
+  var box=$("e-partbox");if(!box)return;
   var type=window._etype||"inward";
+  box.style.display=type==="outward"?"":"none";
+  var pt=type==="outward"?entryPart():null;
+  var mat=$("e-mat"),grade=$("e-grade"),qty=$("e-qty"),calc=$("e-calc");
+  if(pt&&partReady(pt)){
+    var pcs=Math.floor(+($("e-pcs").value)||0);
+    var total=round3(pcs*(+pt.weightKg||0));
+    $("e-wtpc").value=kg(pt.weightKg)+"/pc";
+    mat.value=pt.material;mat.disabled=true;
+    grade.value=normGrade(pt.grade);grade.disabled=true;
+    qty.value=total||"";qty.disabled=true;
+    var avail=stockOf(pt.material,pt.grade,
+      editing&&editing.kind==="entries"?editing.id:null);
+    calc.textContent=pt.name+": "+pcs+" pcs × "+kg(pt.weightKg)+"/pc = "+
+      kg(total)+" stock se minus hoga · Available "+kg(avail)+
+      (total>avail?" ⚠ stock kam hai":"");
+    calc.style.color=total>avail?"var(--red)":"var(--muted)";
+  }else{
+    if($("e-wtpc"))$("e-wtpc").value=pt?"⚠ weight not set":"";
+    mat.disabled=false;grade.disabled=false;qty.disabled=false;
+    calc.textContent=pt
+      ?"⚠ Is part ka weight/grade set nahi hai. Admin: Production → Parts list → Edit karke weight daalo, ya No part select karke kg mein outward karo."
+      :(type==="outward"
+        ?"Part select karo toh pieces × weight/pc se total kg auto minus hoga. Bina part ke seedha kg mein outward hoga."
+        :"");
+    calc.style.color=pt?"var(--red)":"var(--muted)";
+  }
+}
+function addEntry(){
+  var type=window._etype||"inward";
+  var pt=type==="outward"?entryPart():null;
+  var qty,mat,grade,pieces=0,weightPerPiece=0;
+  if(pt){
+    if(!partReady(pt))return toast("Part ka weight/grade set nahi hai — admin pehle Parts list mein Edit karke weight daale");
+    pieces=Math.floor(+($("e-pcs").value)||0);
+    if(!(pieces>0))return toast("Pieces quantity daalo (kitne piece outward ja rahe hain)");
+    weightPerPiece=round3(pt.weightKg);
+    qty=round3(pieces*weightPerPiece);
+    mat=pt.material;grade=normGrade(pt.grade);
+  }else{
+    qty=+$("e-qty").value;mat=$("e-mat").value.trim();
+    grade=$("e-grade").value;
+    if(grade==="Other"){grade=normGrade(prompt("Enter grade name (e.g. LM30):")||"");
+      if(!grade)return toast("Grade is required")}
+    if(!mat||!(qty>0))return toast("Material and quantity (more than 0) are required");
+  }
   if(type==="outward"){
     var avail=stockOf(mat,grade,editing&&editing.kind==="entries"?editing.id:null);
     if(qty>avail)return toast("Not enough stock: only "+kg(avail)+" available for "+grade);
   }
   var rec={id:editing&&editing.kind==="entries"?editing.id:uid(),type:type,
     material:mat,grade:normGrade(grade),qty:qty,party:$("e-party").value.trim(),
+    part:pt?pt.name:"",pieces:pieces,weightPerPiece:weightPerPiece,
     rate:role==="admin"?+($("e-rate").value||0):null,date:$("e-date").value||today()};
   var op=editing&&editing.kind==="entries"
     ?{kind:"entries",op:"update",id:editing.id,baseRev:editing.rev,record:rec}
     :{kind:"entries",op:"create",record:rec};
   editing=null;mutate(op,"Entry saved");
 }
-
 
 // ----- Bills (admin) --------------------------------------------------------
 function vBills(){
@@ -1610,8 +1690,10 @@ function vReport(){
     var to=entries.filter(function(e){return e.type==="outward"})
       .reduce(function(a,e){return a+(+e.qty||0)},0);
     h+='<h3>Inward / Outward</h3>'+table(
-      ["Date","Type","Material","Grade","Qty","Party"],
-      entries.map(function(e){return[e.date,e.type,e.material,normGrade(e.grade),kg(e.qty),e.party]}))+
+      ["Date","Type","Part","Wt/pc","Pcs","Material","Grade","Total qty","Party"],
+      entries.map(function(e){return[e.date,e.type,e.part||"-",
+        +e.weightPerPiece>0?kg(e.weightPerPiece):"-",
+        +e.pieces>0?e.pieces:"-",e.material,normGrade(e.grade),kg(e.qty),e.party]}))+
       '<p><b>Totals:</b> Inward '+kg(ti)+' · Outward '+kg(to)+'</p>';
   }
   if(role==="admin"&&show("bills")){
@@ -1728,9 +1810,12 @@ function downloadCSV(){
   if(show("stock")){out.push(["STOCK"],["Material","Grade","Kg"]);
     stockRows().forEach(function(r){out.push([r.material,r.grade,r.qty])});out.push([])}
   if(show("entries")){out.push(["INWARD / OUTWARD"],
-    ["Date","Type","Material","Grade","Kg","Party","Rate","By"]);
-    rd.entries.forEach(function(e){out.push([e.date,e.type,e.material,
-      normGrade(e.grade),e.qty,e.party,role==="admin"?e.rate:"",e.createdBy||""])});
+    ["Date","Type","Part","Weight per piece kg","Pieces","Material",
+      "Grade","Total kg","Party","Rate","By"]);
+    rd.entries.forEach(function(e){out.push([e.date,e.type,e.part||"",
+      +e.weightPerPiece>0?e.weightPerPiece:"",+e.pieces>0?e.pieces:"",
+      e.material,normGrade(e.grade),e.qty,e.party,
+      role==="admin"?e.rate:"",e.createdBy||""])});
     out.push([])}
   if(role==="admin"&&show("bills")){
     out.push(["BILLS"],["Bill date","Type","Party","Bill","Amount","GST rate","GST",
@@ -1828,7 +1913,7 @@ window.addEventListener("popstate",function(){
   if(!token)loginView();else render()});
 
 // ----- PWA install + auto-update -------------------------------------------
-var APP_VERSION="v2026-12-30-pwa6";
+var APP_VERSION="v2026-12-31-pwa7";
 function isStandalone(){
   return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||
     window.navigator.standalone===true;
@@ -2117,6 +2202,35 @@ function validate(state, kind, raw, session, excludeId) {
     r.party = cleanName(r.party);
     r.date = isDate(r.date) ? r.date : todayIST();
     r.rate = session.role === "admin" ? (+r.rate || 0) : null;
+    // Outward by part (optional): pieces x part weight/pc = total kg.
+    // Snapshot weight/material/grade on the record so later part edits
+    // or deletion never change this entry; qty stays the kg deducted.
+    r.part = r.type === "outward" ? cleanName(r.part) : "";
+    r.pieces = 0; r.weightPerPiece = 0;
+    if (r.part) {
+      let pt = state.parts.find(
+        (x) => x.name.toLowerCase() === r.part.toLowerCase());
+      if (!pt && session.role === "admin" && +raw.weightPerPiece > 0 &&
+          normGrade(raw.grade) && cleanName(raw.material)) {
+        pt = { name: r.part, weightKg: round3(raw.weightPerPiece),
+          grade: normGrade(raw.grade), material: cleanName(raw.material) };
+      }
+      if (!pt) return { error: state.parts.length
+        ? "Select a part from the list"
+        : "No parts added yet. Ask admin to add parts, or do material outward in kg." };
+      if (!(+pt.weightKg > 0) || !normGrade(pt.grade) || !cleanName(pt.material))
+        return { error: "Part \"" + pt.name +
+          "\" ka weight/grade set nahi hai. Admin: Production → Parts list → Edit karke weight (kg/piece) + grade daalo." };
+      const pieces = Math.floor(+raw.pieces || 0);
+      if (!(pieces > 0))
+        return { error: "Pieces quantity daalo (kitne piece outward ja rahe hain)" };
+      r.part = pt.name;
+      r.pieces = pieces;
+      r.weightPerPiece = round3(pt.weightKg);
+      r.material = cleanName(pt.material);
+      r.grade = normGrade(pt.grade);
+      r.qty = round3(pieces * r.weightPerPiece);
+    }
     if (!r.material) return { error: "Material is required" };
     if (!r.grade) return { error: "Grade is required (fixed list)" };
     if (!(r.qty > 0)) return { error: "Quantity must be more than 0" };
@@ -2217,7 +2331,9 @@ function validate(state, kind, raw, session, excludeId) {
 }
 
 const describe = (kind, r) =>
-  kind === "entries" ? r.type + " " + r.material + " " + r.grade + " " + r.qty + "kg"
+  kind === "entries" ? r.type + " " +
+    (r.part ? r.part + " " + r.pieces + "pcs x " + r.weightPerPiece + "kg = " : "") +
+    r.material + " " + r.grade + " " + r.qty + "kg"
   : kind === "bills" ? r.type + " bill " + r.bill + " " + r.party + " ₹" + r.amount
   : r.name + " " + r.part + " " + r.ok + " OK" +
     (+r.consumedKg > 0 ? " (-" + r.consumedKg + "kg " + r.stockGrade + ")" : "");
@@ -2268,7 +2384,7 @@ export class StockDO {
 // API calls are never cached. New version -> skipWaiting + claim ->
 // page reloads itself via controllerchange, so changes show immediately.
 const SW_JS = `
-const CACHE = "sairam-v2026-12-30-pwa6";
+const CACHE = "sairam-v2026-12-31-pwa7";
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
