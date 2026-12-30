@@ -18,7 +18,7 @@
  */
 
 // App version — bump on every deploy; open apps auto-reload to it.
-const VERSION = "v2026-12-30-pwa3";
+const VERSION = "v2026-12-30-pwa4";
 
 // PWA icons generated from company SC logo (white SC on dark charcoal)
 const ICON_192 =
@@ -556,9 +556,10 @@ const HTML = `<!doctype html>
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Sairam">
 <title>Sairam Castalloy</title>
-<link rel="manifest" href="/manifest.json">
-<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest-sc-v4.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-sc-192-v4.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-sc-v4.png">
+<link rel="apple-touch-icon-precomposed" sizes="180x180" href="/apple-touch-icon-sc-v4.png">
 <script>
 // Capture Chrome install prompt as early as possible (fires once).
 window.__bip=null;
@@ -678,7 +679,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line)}
 </style></head>
 <body>
 <header><div class="bar">
-  <div class="logo"><img src="/logo-sc-white.png" alt="Sairam Castalloy SC logo"></div>
+  <div class="logo"><img src="/logo-sc-white-v4.png" alt="Sairam Castalloy SC logo"></div>
   <div><h1>Sairam Castalloy</h1><small id="sub">Stock · Bills · Production</small></div>
   <div class="sp"></div><span id="installBtn"></span><span id="lockBtn"></span>
 </div></header>
@@ -844,7 +845,7 @@ async function copySummary(){
 // ----- login ----------------------------------------------------------------
 function loginView(msg){
   $("sub").textContent="Stock · Bills · Production";$("lockBtn").innerHTML="";
-  $("app").innerHTML='<div class="login"><div class="logo"><img src="/logo-sc-white.png" alt="Sairam Castalloy SC logo"></div>'+
+  $("app").innerHTML='<div class="login"><div class="logo"><img src="/logo-sc-white-v4.png" alt="Sairam Castalloy SC logo"></div>'+
   '<h2 style="margin:0 0 4px">Welcome back</h2>'+
   '<p style="color:var(--muted);margin:0 0 18px">Enter your PIN to continue. No ID needed.</p>'+
   '<div class="seg" id="roleSeg"><button data-r="admin" class="on">Admin</button>'+
@@ -1606,7 +1607,7 @@ window.addEventListener("popstate",function(){
   if(!token)loginView();else render()});
 
 // ----- PWA install + auto-update -------------------------------------------
-var APP_VERSION="v2026-12-30-pwa3";
+var APP_VERSION="v2026-12-30-pwa4";
 function isStandalone(){
   return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||
     window.navigator.standalone===true;
@@ -1629,7 +1630,7 @@ function dismissInstall(){
 function showInstall(force){
   if(isStandalone()||storeGet("pwaInstalled")==="1")return;
   if(!force&&installDismissed())return;
-  var bar=$("installBar"),h='<div class="in"><img src="/icon-192.png" alt="">'+
+  var bar=$("installBar"),h='<div class="in"><img src="/icon-sc-192-v4.png" alt="">'+
     '<div><div class="t">Sairam Castalloy app install karo</div>'+
     '<div class="s">Phone home screen par app icon ban jayega — bina browser khole seedha khulega.</div></div></div>';
   if(window.__bip){
@@ -1992,11 +1993,11 @@ export class StockDO {
 // API calls are never cached. New version -> skipWaiting + claim ->
 // page reloads itself via controllerchange, so changes show immediately.
 const SW_JS = `
-const CACHE = "sairam-v2026-12-30-pwa3";
+const CACHE = "sairam-v2026-12-30-pwa4";
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
-    await Promise.all(["/", "/manifest.json", "/icon-192.png", "/icon-512.png"]
+    await Promise.all(["/", "/manifest-sc-v4.json", "/icon-sc-192-v4.png", "/icon-sc-512-v4.png", "/apple-touch-icon-sc-v4.png"]
       .map((u) => c.add(u).catch(() => {})));
     await self.skipWaiting();
   })());
@@ -2063,7 +2064,7 @@ export default {
     if (path === "/version.json") {
       return json({ version: VERSION });
     }
-    if (path === "/manifest.json" || path === "/manifest.webmanifest") {
+    if (path === "/manifest-sc-v4.json" || path === "/manifest.json" || path === "/manifest.webmanifest") {
       return new Response(JSON.stringify({
         name: "Sairam Castalloy — Stock, Bills & Production",
         short_name: "Sairam",
@@ -2078,20 +2079,21 @@ export default {
         background_color: "#171615",
         theme_color: "#171615",
         icons: [
-          { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-          { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+          { src: "/icon-sc-192-v4.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icon-sc-512-v4.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "/icon-sc-maskable-512-v4.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
         shortcuts: [
           { name: "Production entry", short_name: "Production", url: "/?tab=production",
-            icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
+            icons: [{ src: "/icon-sc-192-v4.png", sizes: "192x192", type: "image/png" }] },
           { name: "Inward / Outward", short_name: "In / Out", url: "/?tab=entries",
-            icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
+            icons: [{ src: "/icon-sc-192-v4.png", sizes: "192x192", type: "image/png" }] },
           { name: "Stock", short_name: "Stock", url: "/?tab=stock",
-            icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
+            icons: [{ src: "/icon-sc-192-v4.png", sizes: "192x192", type: "image/png" }] },
         ],
       }), { headers: { "content-type": "application/manifest+json",
-        "cache-control": "no-store" } });
+        "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
+        "pragma": "no-cache", "expires": "0" } });
     }
     if (path === "/sw.js") {
       return new Response(SW_JS, { headers: {
@@ -2099,9 +2101,14 @@ export default {
         "cache-control": "no-store", "service-worker-allowed": "/" } });
     }
     const pngIcons = {
+      "/icon-sc-192-v4.png": ICON_192, "/icon-sc-512-v4.png": ICON_512,
+      "/icon-sc-maskable-512-v4.png": ICON_MASKABLE,
+      "/apple-touch-icon-sc-v4.png": ICON_APPLE,
+      "/apple-touch-icon-precomposed.png": ICON_APPLE,
+      "/apple-touch-icon.png": ICON_APPLE, "/favicon.ico": ICON_192,
       "/icon-192.png": ICON_192, "/icon-512.png": ICON_512,
       "/icon-maskable-512.png": ICON_MASKABLE,
-      "/apple-touch-icon.png": ICON_APPLE, "/favicon.ico": ICON_192,
+      "/logo-sc-white-v4.png": LOGO_WHITE, "/logo-sc-dark-v4.png": LOGO_DARK,
       "/logo-sc-white.png": LOGO_WHITE, "/logo-sc-dark.png": LOGO_DARK,
     };
     if (pngIcons[path]) {
@@ -2109,12 +2116,12 @@ export default {
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new Response(bytes, { headers: { "content-type": "image/png",
-        "cache-control": "public, max-age=0, must-revalidate" } });
+        "cache-control": "no-store, no-cache, must-revalidate, max-age=0", "pragma": "no-cache", "expires": "0" } });
     }
     if (path === "/icon.svg") {
       return new Response(ICON_SVG,
         { headers: { "content-type": "image/svg+xml",
-          "cache-control": "public, max-age=86400" } });
+          "cache-control": "no-store, no-cache, must-revalidate, max-age=0" } });
     }
 
     if (path.startsWith("/api/")) {
