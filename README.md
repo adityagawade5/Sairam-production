@@ -16,10 +16,17 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
 - **Payment ledger**: every payment with date, mode (cash/UPI/bank/cheque),
   note and who recorded it; partial-payment history per bill
 - Employee day/night production (OK / reject), employee totals, reject %
-- **Parts list (admin-managed):** add / rename / delete part names in
-  Production tab (rename updates old records, delete keeps history);
-  production entry part is a dropdown from this list, admin can add a
-  new part inline in the entry form, employees select from the list only
+- **Parts list (admin-managed):** add / edit / delete parts in Production
+  tab — each part has **weight per piece (kg) + alloy grade + material**
+  (material name must match inward stock). Production entry shows live
+  calculation and on save **(OK + Reject) x weight auto-deducts** from
+  that grade's stock (snapshot per record, so edit/delete/restore of a
+  production record reverses/re-deducts stock; changing a part's weight
+  applies to new production only). Stock insufficient: employee is
+  blocked, admin can confirm override (stock goes negative, flagged).
+  Parts without weight/grade (old list) block production until admin
+  edits them. Admin can add a new part inline in the entry form;
+  employees select from the list only
 - **Edit** any record (admin), **delete goes to Trash with Undo/Restore**,
   permanent delete from Trash, full **activity log** (who did what, when)
 - Reports: section + date-range PDF (Print → Save as PDF) and CSV for Excel,

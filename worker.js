@@ -10,7 +10,9 @@
  * activity log, validation, payment ledger, purchase due alerts, party
  * outstanding, daily WhatsApp-ready summary, fixed employee/grade lists,
  * bill date + GST summary, section CSV/PDF, automatic dated backups,
- * admin-managed production parts list (dropdown for employees).
+ * admin-managed production parts list (dropdown for employees) with
+ * per-piece weight + grade/material — production auto-deducts
+ * (OK+reject) x weight from that grade stock; edit/delete reverses it.
  * PWA: installable (Chrome/Android/iOS), company SC logo icon, manifest,
  * network-first service worker + version check + auto-reload (no stale cache).
  * Access: Admin PIN = everything. Employee PIN = add inward/outward +
@@ -18,7 +20,7 @@
  */
 
 // App version — bump on every deploy; open apps auto-reload to it.
-const VERSION = "v2026-12-30-pwa4";
+const VERSION = "v2026-12-30-pwa5";
 
 // PWA icons generated from company SC logo (white SC on dark charcoal)
 const ICON_192 =
@@ -706,7 +708,7 @@ var storeDel=function(k){try{localStorage.removeItem(k)}catch(e){}};
 var S=null, role=null, actor="", tab="home", token=storeGet("token")||"";
 try{var _qt=new URLSearchParams(location.search).get("tab");
   if(["home","stock","entries","bills","production","report"].indexOf(_qt)>-1)tab=_qt;}catch(e){}
-var editing=null, payFor=null; // {kind,id,rev,record} / bill id
+var editing=null, payFor=null, editingPart=null; // {kind,id,rev,record} / bill id / part
 var F={q:"",type:"all",grade:"all",bill:"all",shift:"all",pdate:"",from:"",to:"",rtype:"all"};
 var GRADES=["LM2","LM4","LM5","LM6","LM9","LM13","LM16","LM20","LM24","LM25","LM27",
   "ADC12","AC2B","AC4B","A356","A380","Other"];
@@ -716,7 +718,8 @@ var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){
 var today=function(){var d=new Date();return d.getFullYear()+"-"+
   String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
 var inr=function(n){return "₹"+Number(n||0).toLocaleString("en-IN")};
-var kg=function(n){return Number(n||0).toLocaleString("en-IN")+" kg"};
+var kg=function(n){return Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:3})+" kg"};
+var round3=function(n){return Math.round((+n||0)*1000)/1000};
 var uid=function(){return "r"+Date.now().toString(36)+Math.random().toString(36).slice(2,9)};
 var normGrade=function(g){return String(g||"").toUpperCase().replace(/[^A-Z0-9]/g,"")};
 function toast(m){var t=$("toast");t.textContent=m;t.className="show";
@@ -775,18 +778,31 @@ window.addEventListener("online",function(){syncQueue()});
 // ----- derived data ---------------------------------------------------------
 function stockRows(){
   var m={};
+  var row=function(material,grade){
+    var k=String(material||"").toLowerCase()+"|"+normGrade(grade);
+    if(!m[k])m[k]={material:material,grade:normGrade(grade)||"Grade not set",qty:0};
+    return m[k]};
   S.entries.forEach(function(e){
-    var k=e.material.toLowerCase()+"|"+normGrade(e.grade);
-    if(!m[k])m[k]={material:e.material,grade:normGrade(e.grade)||"Grade not set",qty:0};
-    m[k].qty+=(e.type==="inward"?1:-1)*(+e.qty||0);
+    row(e.material,e.grade).qty+=(e.type==="inward"?1:-1)*(+e.qty||0);
   });
+  // Production auto-deduction: (OK+reject) x part weight, snapshot per record.
+  // Edit/delete of a production record therefore reverses stock by itself.
+  S.production.forEach(function(p){
+    if(+p.consumedKg>0)row(p.stockMaterial,p.stockGrade).qty-=(+p.consumedKg||0);
+  });
+  Object.values(m).forEach(function(r){r.qty=round3(r.qty)});
   return Object.values(m).sort(function(a,b){return a.grade.localeCompare(b.grade)});
 }
-function stockOf(material,grade,excludeId){
-  return S.entries.filter(function(e){return e.id!==excludeId&&
+function stockOf(material,grade,excludeId,excludeProdId){
+  var fromEntries=S.entries.filter(function(e){return e.id!==excludeId&&
     e.material.toLowerCase()===String(material).trim().toLowerCase()&&
     normGrade(e.grade)===normGrade(grade)})
     .reduce(function(a,e){return a+(e.type==="inward"?1:-1)*(+e.qty||0)},0);
+  var used=S.production.filter(function(p){return p.id!==excludeProdId&&
+    String(p.stockMaterial||"").toLowerCase()===String(material).trim().toLowerCase()&&
+    normGrade(p.stockGrade)===normGrade(grade)})
+    .reduce(function(a,p){return a+(+p.consumedKg||0)},0);
+  return round3(fromEntries-used);
 }
 function lowLimit(){return (S.settings&&+S.settings.lowStock)||100}
 function paidOf(b){return (b.payments&&b.payments.length)
@@ -818,9 +834,12 @@ function dailySummary(){
     .reduce(function(a,e){return a+(+e.qty||0)},0);
   var out=S.entries.filter(function(e){return e.date===t&&e.type==="outward"})
     .reduce(function(a,e){return a+(+e.qty||0)},0);
+  var usedKg=S.production.filter(function(p){return p.date===t})
+    .reduce(function(a,p){return a+(+p.consumedKg||0)},0);
   var lines=["Sairam Castalloy — Daily Summary "+t,
     "Production: Day "+d.ok+" OK / "+d.rej+" rej · Night "+n.ok+" OK / "+n.rej+" rej",
-    "Material: Inward "+kg(inw)+" · Outward "+kg(out)];
+    "Material: Inward "+kg(inw)+" · Outward "+kg(out)+
+    " · Production used "+kg(round3(usedKg))];
   if(role==="admin"){
     var recv=0,paidOut=0;
     S.bills.forEach(function(b){(b.payments||[]).forEach(function(p){
@@ -928,6 +947,7 @@ function render(){
   wireSeg("eSeg","_etype");wireSeg("bSeg","_btype");wireSeg("pSeg","_shift");
   ["e-date","p-date","b-date","pay-date"].forEach(function(id){
     if($(id)&&!$(id).value)$(id).value=today()});
+  if(tab==="production"&&typeof updateProdCalc==="function")updateProdCalc();
   if($("b-due")&&!$("b-due").value){
     var d=new Date();d.setDate(d.getDate()+30);$("b-due").value=d.toISOString().slice(0,10)}
 }
@@ -1219,26 +1239,105 @@ function employeeField(){
 function partNames(){
   return (S.parts||[]).map(function(p){return p.name}).filter(Boolean);
 }
+function partByName(name){
+  return (S.parts||[]).find(function(p){
+    return p.name.toLowerCase()===String(name||"").trim().toLowerCase()})||null;
+}
+function partReady(pt){return !!(pt&&+pt.weightKg>0&&normGrade(pt.grade)&&pt.material)}
+function partLabel(pt){
+  return pt.name+(partReady(pt)
+    ?" — "+kg(pt.weightKg)+"/pc · "+normGrade(pt.grade)
+    :" — ⚠ weight/grade not set");
+}
+function defaultMaterial(){
+  var counts={};
+  S.entries.forEach(function(e){if(e.material)
+    counts[e.material]=(counts[e.material]||0)+1});
+  var best=Object.keys(counts).sort(function(a,b){return counts[b]-counts[a]})[0];
+  return best||"Aluminium";
+}
+function materialDatalist(id){
+  var mats=[...new Set(S.entries.map(function(e){return e.material})
+    .concat((S.parts||[]).map(function(p){return p.material})).filter(Boolean))];
+  return '<datalist id="'+id+'">'+mats.map(function(m){
+    return '<option value="'+esc(m)+'">'}).join("")+'</datalist>';
+}
+function partFields(prefix,pt){
+  // weight + grade + material inputs shared by inline-add and parts card
+  return '<div class="row"><div><label>Weight per piece (kg)</label>'+
+    '<input id="'+prefix+'-weight" type="number" inputmode="decimal" step="0.001" min="0" '+
+    'placeholder="e.g. 2.5" value="'+(pt&&pt.weightKg?esc(pt.weightKg):"")+'"></div>'+
+    '<div><label>Alloy grade</label><select id="'+prefix+'-grade">'+
+    gradeOptions(pt?pt.grade:"LM6")+'</select></div></div>'+
+    '<label>Material (same name as inward stock)</label>'+
+    '<input id="'+prefix+'-material" list="'+prefix+'-mats" '+
+    'placeholder="e.g. Aluminium" value="'+esc(pt?pt.material||"":defaultMaterial())+'">'+
+    materialDatalist(prefix+"-mats");
+}
+function readPartFields(prefix){
+  var grade=$(prefix+"-grade").value;
+  if(grade==="Other"){grade=normGrade(prompt("Enter grade name (e.g. LM30):")||"")}
+  return {weightKg:+$(prefix+"-weight").value||0,grade:normGrade(grade),
+    material:$(prefix+"-material").value.trim()};
+}
+function checkPartFields(f){
+  if(!(f.weightKg>0))return "Part ka weight per piece (kg) daalo";
+  if(!f.grade)return "Part ka alloy grade select karo";
+  if(!f.material)return "Part ka material daalo (inward stock wala naam)";
+  return "";
+}
 function partField(){
-  var names=partNames();
+  var parts=(S.parts||[]).slice();
   var sel=editing&&editing.kind==="production"?editing.record.part:"";
-  if(sel&&names.indexOf(sel)<0)names=[sel].concat(names);
+  if(sel&&!partByName(sel))parts=[{name:sel}].concat(parts);
   var h='<label>Part / Item</label>';
-  if(names.length){
-    h+='<select id="p-part"><option value="">Select part…</option>'+
-      names.map(function(n){return '<option value="'+esc(n)+'"'+
-        (n===sel?" selected":"")+'>'+esc(n)+'</option>'}).join("")+'</select>';
+  if(parts.length){
+    h+='<select id="p-part" onchange="updateProdCalc()"><option value="">Select part…</option>'+
+      parts.map(function(pt){return '<option value="'+esc(pt.name)+'"'+
+        (pt.name===sel?" selected":"")+'>'+esc(partLabel(pt))+'</option>'}).join("")+'</select>';
   }else{
     h+='<select id="p-part"><option value="">'+
       (role==="admin"?"No parts yet — add one below":"No parts yet — ask admin to add parts")+
       '</option></select>';
   }
   if(role==="admin"){
-    h+='<div class="row" style="margin-top:8px"><input id="p-part-new" '+
-      'placeholder="New part name (e.g. Housing Cover)">'+
-      '<button class="ghost" style="flex:0 0 auto" onclick="addPartInline()">+ Add part</button></div>';
+    h+='<div style="border:1px dashed var(--border);border-radius:12px;padding:10px;margin-top:10px">'+
+      '<label>New part name (e.g. Housing Cover)</label>'+
+      '<input id="p-part-new" placeholder="Part name">'+
+      partFields("p-part-new",null)+
+      '<button class="ghost wide" style="margin-top:10px" onclick="addPartInline()">+ Add part with weight</button></div>';
   }
   return h;
+}
+function prodCalc(){
+  var pt=$("p-part")?partByName($("p-part").value):null;
+  var ok=+$("p-ok").value||0,rej=+$("p-rej").value||0,total=ok+rej;
+  if(!pt)return null;
+  if(!partReady(pt))return {part:pt,ready:false,total:total};
+  var need=round3(total*(+pt.weightKg));
+  var avail=stockOf(pt.material,pt.grade,null,
+    editing&&editing.kind==="production"?editing.id:null);
+  return {part:pt,ready:true,total:total,need:need,avail:avail,
+    short:need>avail+0.0005};
+}
+function updateProdCalc(){
+  var box=$("p-calc");if(!box)return;
+  var c=prodCalc();
+  if(!c){box.innerHTML="";return}
+  if(!c.ready){
+    box.innerHTML='<div class="alert amber">⚠ Is part ka weight/grade set nahi hai. '+
+      (role==="admin"?"Neeche Parts list mein Edit karke weight + grade daalo."
+        :"Admin ko bolo part ka weight + grade set kare.")+'</div>';return}
+  if(!c.total){
+    box.innerHTML='<div class="alert">Stock minus hoga: (OK + Reject) × '+
+      kg(c.part.weightKg)+'/pc from '+esc(c.part.material)+' '+esc(normGrade(c.part.grade))+
+      ' · Available '+kg(c.avail)+'</div>';return}
+  box.innerHTML='<div class="alert '+(c.short?"red":"")+'">Stock minus: '+c.total+
+    ' pcs (OK+Reject) × '+kg(c.part.weightKg)+' = <b>'+kg(c.need)+'</b> from '+
+    esc(c.part.material)+' '+esc(normGrade(c.part.grade))+' · Available '+kg(c.avail)+
+    (c.short?' · <b>⚠ Stock kam hai!</b> '+(role==="admin"
+      ?"Save par confirm karke override kar sakte ho."
+      :"Admin ko bolo — pehle inward entry chahiye."):"")+'</div>';
 }
 function captureProdForm(){
   var g=function(id){return $(id)?$(id).value:""};
@@ -1258,26 +1357,35 @@ async function partApi(body,msg){
 async function addPartInline(){
   var name=$("p-part-new").value.trim();
   if(!name)return toast("Enter new part name");
+  var f=readPartFields("p-part-new"),err=checkPartFields(f);
+  if(err)return toast(err);
   var form=captureProdForm();
-  try{await partApi({action:"add",name:name});
-    restoreProdForm(form,name);
-    toast("Part added: "+name+" — now selected");}
+  try{await partApi(Object.assign({action:"add",name:name},f));
+    restoreProdForm(form,name);updateProdCalc();
+    toast("Part added: "+name+" ("+kg(f.weightKg)+"/pc "+f.grade+") — now selected");}
   catch(e){toast(e.message);restoreProdForm(form,"")}
 }
 async function addPartManage(){
   var name=$("part-new").value.trim();
   if(!name)return toast("Enter part name");
-  try{await partApi({action:"add",name:name},"Part added: "+name)}
-  catch(e){toast(e.message)}
+  var f=readPartFields("part"),err=checkPartFields(f);
+  if(err)return toast(err);
+  try{
+    if(editingPart){
+      await partApi(Object.assign({action:"update",id:editingPart.id,name:name},f),
+        "Part updated: "+name+" — nayi production par naya weight lagega");
+      editingPart=null;render();
+    }else{
+      await partApi(Object.assign({action:"add",name:name},f),
+        "Part added: "+name+" ("+kg(f.weightKg)+"/pc "+f.grade+")");
+    }
+  }catch(e){toast(e.message)}
 }
-async function renamePart(id,oldName){
-  var name=prompt("Rename part:",oldName);
-  if(name==null)return;name=name.trim();
-  if(!name)return toast("Part name cannot be empty");
-  try{await partApi({action:"rename",id:id,name:name},
-    "Part renamed — old production records updated too")}
-  catch(e){toast(e.message)}
+function editPart(id){
+  editingPart=(S.parts||[]).find(function(p){return p.id===id})||null;
+  render();window.scrollTo(0,document.body.scrollHeight);
 }
+function cancelPartEdit(){editingPart=null;render()}
 async function deletePart(id,name){
   if(!confirm("Delete part '"+name+"' from the list?\\n"+
     "Old production records will stay as they are."))return;
@@ -1286,22 +1394,35 @@ async function deletePart(id,name){
 }
 function partsCard(){
   if(role!=="admin")return "";
-  var counts={};
-  S.production.forEach(function(p){counts[p.part]=(counts[p.part]||0)+(+p.ok||0)});
+  var counts={},used={};
+  S.production.forEach(function(p){
+    counts[p.part]=(counts[p.part]||0)+(+p.ok||0);
+    used[p.part]=round3((used[p.part]||0)+(+p.consumedKg||0))});
+  var ep=editingPart;
   return '<div class="card"><h2>Parts list (admin)</h2>'+
     '<p style="color:var(--muted);margin-top:-6px;font-size:13px">'+
-    'Employees select the part from this list in production entry.</p>'+
+    'Har part ka weight (kg/piece) + grade daalo. Production save hote hi '+
+    '(OK + Reject) × weight utna kg us grade ke stock se auto-minus hoga. '+
+    'Employee part list se select karega.</p>'+
     ((S.parts||[]).length?(S.parts||[]).map(function(pt){
       return '<div class="item"><div class="grow"><div class="t">'+esc(pt.name)+'</div>'+
-        '<div class="s">'+(counts[pt.name]||0)+' OK produced (all time)</div></div>'+
-        '<button class="ghost small" onclick="renamePart(\\''+pt.id+'\\',\\''+
-          esc(pt.name).replace(/'/g,"\\\\'")+'\\')">Rename</button>'+
+        '<div class="s">'+(partReady(pt)
+          ?kg(pt.weightKg)+'/pc · '+esc(pt.material)+' '+esc(normGrade(pt.grade))
+          :'⚠ Weight/grade not set — Edit karke daalo')+
+        ' · '+(counts[pt.name]||0)+' OK produced · '+kg(used[pt.name]||0)+' used</div></div>'+
+        '<button class="ghost small" onclick="editPart(\\''+pt.id+'\\')">Edit</button>'+
         '<button class="danger small" onclick="deletePart(\\''+pt.id+'\\',\\''+
           esc(pt.name).replace(/'/g,"\\\\'")+'\\')">Delete</button></div>'}).join("")
       :'<p class="empty">No parts yet. Add your first part below.</p>')+
-    '<div class="row" style="margin-top:12px"><input id="part-new" '+
-    'placeholder="New part name">'+
-    '<button class="primary" style="flex:0 0 auto" onclick="addPartManage()">+ Add</button></div></div>';
+    '<h3 style="margin-top:16px">'+(ep?"Edit part":"Add part")+'</h3>'+
+    '<label>Part name</label><input id="part-new" placeholder="New part name" value="'+
+      (ep?esc(ep.name):"")+'">'+
+    partFields("part",ep)+
+    '<div class="row" style="margin-top:12px">'+
+    '<button class="primary" onclick="addPartManage()">'+
+      (ep?"Save part":"+ Add part")+'</button>'+
+    (ep?'<button class="ghost" onclick="cancelPartEdit()">Cancel</button>':"")+
+    '</div></div>';
 }
 
 function vProduction(){
@@ -1323,8 +1444,9 @@ function vProduction(){
     '<div class="row"><div>'+employeeField()+'</div>'+
     '<div><label>Date</label><input id="p-date" type="date" value="'+ed("production","date")+'"></div></div>'+
     partField()+
-    '<div class="row"><div><label>OK quantity</label><input id="p-ok" type="number" inputmode="numeric" value="'+ed("production","ok")+'"></div>'+
-    '<div><label>Reject quantity</label><input id="p-rej" type="number" inputmode="numeric" placeholder="0" value="'+ed("production","reject")+'"></div></div>'+
+    '<div class="row"><div><label>OK quantity</label><input id="p-ok" type="number" inputmode="numeric" oninput="updateProdCalc()" value="'+ed("production","ok")+'"></div>'+
+    '<div><label>Reject quantity</label><input id="p-rej" type="number" inputmode="numeric" placeholder="0" oninput="updateProdCalc()" value="'+ed("production","reject")+'"></div></div>'+
+    '<div id="p-calc"></div>'+
     '<label>Remarks</label><input id="p-rem" placeholder="Optional" value="'+ed("production","remarks")+'">'+
     '<button class="primary wide" onclick="addProd()">'+
     (editing&&editing.kind==="production"?"Update production":"Save production")+'</button></div>'+
@@ -1347,7 +1469,10 @@ function vProduction(){
       return '<div class="item"><span class="badge b-grey">'+(p.shift==="night"?"☾ Night":"☀ Day")+
         '</span><div class="grow"><div class="t">'+esc(p.name)+' · '+esc(p.part)+'</div>'+
         '<div class="s">'+esc(p.date)+(p.remarks?' · '+esc(p.remarks):"")+
-        (p.createdBy?' · by '+esc(p.createdBy):"")+'</div></div>'+
+        (p.createdBy?' · by '+esc(p.createdBy):"")+
+        (+p.consumedKg>0?' · −'+kg(p.consumedKg)+' '+esc(normGrade(p.stockGrade))+
+          ' ('+((+p.ok||0)+(+p.reject||0))+' pcs × '+kg(p.weightPerPiece)+')':"")+
+        '</div></div>'+
         '<span class="amt">'+p.ok+' OK</span>'+
         '<span class="badge b-grey">'+p.reject+' rej</span>'+
         editBtns("production",p)+'</div>'}).join(""):'<p class="empty">No records.</p>')+'</div>';
@@ -1361,14 +1486,29 @@ function addProd(){
       :"Select a part from the list");
   if(ok<0||rej<0||(ok===0&&rej===0))
     return toast("Enter OK / reject quantity (at least one more than 0)");
+  var c=prodCalc();
+  if(!c||!c.ready)
+    return toast(role==="admin"
+      ?"Pehle is part ka weight + grade set karo (Parts list → Edit)"
+      :"Is part ka weight/grade set nahi hai — admin ko bolo");
+  var override=false;
+  if(c.short){
+    if(role!=="admin")
+      return toast("Stock kam hai: "+kg(c.need)+" chahiye, sirf "+kg(c.avail)+
+        " "+normGrade(c.part.grade)+" hai. Admin ko bolo.");
+    if(!confirm("⚠ Stock kam hai!\\nChahiye: "+kg(c.need)+" "+normGrade(c.part.grade)+
+      "\\nAvailable: "+kg(c.avail)+"\\n\\nPhir bhi save karun? Stock negative ho jayega."))
+      return;
+    override=true;
+  }
   var rec={id:editing&&editing.kind==="production"?editing.id:uid(),
     name:$("p-name").value.trim(),shift:window._shift||"day",
-    part:$("p-part").value.trim(),ok:ok,reject:rej,
+    part:$("p-part").value.trim(),ok:ok,reject:rej,overrideStock:override,
     date:$("p-date").value||today(),remarks:$("p-rem").value.trim()};
   var op=editing&&editing.kind==="production"
     ?{kind:"production",op:"update",id:editing.id,baseRev:editing.rev,record:rec}
     :{kind:"production",op:"create",record:rec};
-  editing=null;mutate(op,"Production saved");
+  editing=null;mutate(op,"Production saved — "+kg(c.need)+" "+normGrade(c.part.grade)+" stock se minus");
 }
 
 // ----- Report / settings ----------------------------------------------------
@@ -1435,11 +1575,15 @@ function vReport(){
   if(show("production")){
     var ok=prod.reduce(function(a,p){return a+(+p.ok||0)},0);
     var rj=prod.reduce(function(a,p){return a+(+p.reject||0)},0);
+    var usedKg=prod.reduce(function(a,p){return a+(+p.consumedKg||0)},0);
     h+='<h3>Production</h3>'+table(
-      ["Date","Shift","Employee","Part","OK","Reject"],
-      prod.map(function(p){return[p.date,p.shift,p.name,p.part,p.ok,p.reject]}))+
+      ["Date","Shift","Employee","Part","OK","Reject","Wt/pc","Material used"],
+      prod.map(function(p){return[p.date,p.shift,p.name,p.part,p.ok,p.reject,
+        +p.weightPerPiece>0?kg(p.weightPerPiece):"-",
+        +p.consumedKg>0?kg(p.consumedKg)+" "+normGrade(p.stockGrade):"-"]}))+
       '<p><b>Totals:</b> '+ok+' OK · '+rj+' reject ('+
-      (ok+rj?Math.round(rj/(ok+rj)*100):0)+'% reject)</p>';
+      (ok+rj?Math.round(rj/(ok+rj)*100):0)+'% reject) · Material used '+
+      kg(round3(usedKg))+'</p>';
   }
   h+='</div>';
   if(role==="admin")h+=adminCards();
@@ -1536,9 +1680,11 @@ function downloadCSV(){
     out.push([]);
   }
   if(show("production")){out.push(["PRODUCTION"],
-    ["Date","Shift","Employee","Part","OK","Reject","Remarks","By"]);
+    ["Date","Shift","Employee","Part","OK","Reject","Weight per piece kg",
+     "Material used kg","Grade","Material","Remarks","By"]);
     rd.prod.forEach(function(p){out.push([p.date,p.shift,p.name,p.part,p.ok,
-      p.reject,p.remarks,p.createdBy||""])})}
+      p.reject,p.weightPerPiece||"",p.consumedKg||"",normGrade(p.stockGrade),
+      p.stockMaterial||"",p.remarks,p.createdBy||""])})}
   download("sairam-"+F.rtype+"-report-"+today()+".csv",csv(out),"text/csv");
   toast("CSV downloaded");
 }
@@ -1558,7 +1704,19 @@ function empPin(id){
 }
 function empToggle(id){empApi({action:"toggle",id:id},"Employee updated")}
 async function restoreTrash(id){
-  await mutate({kind:"trash",op:"restore",id:id},"Record restored");
+  var t=S.trash.find(function(x){return x.id===id});
+  var override=false;
+  if(t&&t.kind==="production"&&+t.record.consumedKg>0){
+    var avail=stockOf(t.record.stockMaterial,t.record.stockGrade);
+    if(+t.record.consumedKg>avail+0.0005){
+      if(!confirm("⚠ Stock kam hai! Restore se "+kg(t.record.consumedKg)+" "+
+        normGrade(t.record.stockGrade)+" minus hoga, available sirf "+kg(avail)+
+        ".\\n\\nPhir bhi restore karun?"))return;
+      override=true;
+    }
+  }
+  await mutate({kind:"trash",op:"restore",id:id,overrideStock:override},
+    "Record restored");
 }
 async function purgeTrash(id){
   if(!confirm("Delete forever? This cannot be undone."))return;
@@ -1607,7 +1765,7 @@ window.addEventListener("popstate",function(){
   if(!token)loginView();else render()});
 
 // ----- PWA install + auto-update -------------------------------------------
-var APP_VERSION="v2026-12-30-pwa4";
+var APP_VERSION="v2026-12-30-pwa5";
 function isStandalone(){
   return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||
     window.navigator.standalone===true;
@@ -1716,6 +1874,7 @@ async function hash(text) {
 const GRADES = ["LM2","LM4","LM5","LM6","LM9","LM13","LM16","LM20","LM24","LM25",
   "LM27","ADC12","AC2B","AC4B","A356","A380"];
 const normGrade = (g) => String(g || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const round3 = (n) => Math.round((+n || 0) * 1000) / 1000;
 const cleanName = (s) => String(s || "").trim().replace(/\s+/g, " ");
 const titleName = (s) => cleanName(s).toLowerCase()
   .replace(/\b\w/g, (c) => c.toUpperCase());
@@ -1758,7 +1917,10 @@ function normalize(state) {
     const seen = new Set();
     s.parts = s.parts
       .map((p, i) => ({ id: cleanName(p && p.id) || "part-" + i,
-                        name: cleanName(p && p.name) }))
+                        name: cleanName(p && p.name),
+                        weightKg: round3(p && (p.weightKg ?? p.weight)) || 0,
+                        grade: normGrade(p && p.grade),
+                        material: cleanName(p && p.material) }))
       .filter((p) => p.name && !seen.has(p.name.toLowerCase()) &&
                      seen.add(p.name.toLowerCase()));
   }
@@ -1780,6 +1942,11 @@ function normalize(state) {
     const pt = s.parts.find(
       (x) => x.name.toLowerCase() === p.part.toLowerCase());
     if (pt) p.part = pt.name;
+    p.weightPerPiece = round3(p.weightPerPiece) || 0;
+    p.consumedKg = round3(p.consumedKg) || 0;
+    p.stockMaterial = cleanName(p.stockMaterial);
+    p.stockGrade = normGrade(p.stockGrade);
+    p.stockOverride = !!p.stockOverride;
   });
   s.bills.forEach((b, i) => {
     b.id = b.id || "legacy-bills-" + i;
@@ -1861,12 +2028,19 @@ async function getSession(env, req) {
   return sess;
 }
 
-function stockOf(state, material, grade, excludeId) {
-  return state.entries
+function stockOf(state, material, grade, excludeId, excludeProductionId) {
+  const fromEntries = state.entries
     .filter((e) => e.id !== excludeId &&
       e.material.toLowerCase() === cleanName(material).toLowerCase() &&
       normGrade(e.grade) === normGrade(grade))
     .reduce((a, e) => a + (e.type === "inward" ? 1 : -1) * (+e.qty || 0), 0);
+  const used = state.production
+    .filter((p) => p.id !== excludeProductionId &&
+      cleanName(p.stockMaterial).toLowerCase() ===
+        cleanName(material).toLowerCase() &&
+      normGrade(p.stockGrade) === normGrade(grade))
+    .reduce((a, p) => a + (+p.consumedKg || 0), 0);
+  return round3(fromEntries - used);
 }
 
 /** Validate + clean one record. Returns {record} or {error}. */
@@ -1922,20 +2096,57 @@ function validate(state, kind, raw, session, excludeId) {
       r.name = emp ? emp.name : titleName(r.name);
     }
     if (!r.name || !r.part) return { error: "Employee and part are required" };
-    const knownPart = state.parts.find(
-      (x) => x.name.toLowerCase() === r.part.toLowerCase());
-    if (knownPart) {
-      r.part = knownPart.name; // canonical spelling from the parts list
-    } else if (session.role === "admin") {
-      // Admin inline-add: a new part typed in production joins the list.
-      state.parts.push({ id: uid(), name: r.part });
-    } else {
-      return { error: state.parts.length
-        ? "Select a part from the list"
-        : "No parts added yet. Ask admin to add parts." };
-    }
     if (r.ok < 0 || r.reject < 0 || (r.ok === 0 && r.reject === 0))
       return { error: "Enter OK / reject quantity (at least one more than 0)" };
+    let knownPart = state.parts.find(
+      (x) => x.name.toLowerCase() === r.part.toLowerCase());
+    if (!knownPart && session.role === "admin") {
+      // Part was deleted from list but this record (edit/restore) has a
+      // weight snapshot — recreate the part from that snapshot.
+      const old = state.production.find((p) => p.id === excludeId) ||
+        (r.weightPerPiece > 0 ? r : null);
+      if (old && +old.weightPerPiece > 0 && normGrade(old.stockGrade)) {
+        knownPart = { id: uid(), name: r.part,
+          weightKg: round3(old.weightPerPiece),
+          grade: normGrade(old.stockGrade),
+          material: cleanName(old.stockMaterial) || "Aluminium" };
+        state.parts.push(knownPart);
+      }
+    }
+    if (!knownPart) {
+      return { error: session.role === "admin"
+        ? "Pehle part add karo weight + grade ke saath (Production → Parts list)"
+        : state.parts.length
+          ? "Select a part from the list"
+          : "No parts added yet. Ask admin to add parts." };
+    }
+    r.part = knownPart.name; // canonical spelling from the parts list
+    if (!(+knownPart.weightKg > 0) || !normGrade(knownPart.grade) ||
+        !cleanName(knownPart.material))
+      return { error: "Part \"" + knownPart.name +
+        "\" ka weight/grade set nahi hai. Admin: Production → Parts list → Edit karke weight (kg/piece) + grade daalo." };
+    // Total melted pieces (OK + reject) x weight/piece deducts from stock.
+    const totalPcs = r.ok + r.reject;
+    r.weightPerPiece = round3(knownPart.weightKg);
+    r.stockMaterial = cleanName(knownPart.material);
+    r.stockGrade = normGrade(knownPart.grade);
+    r.consumedKg = round3(totalPcs * r.weightPerPiece);
+    const avail = stockOf(state, r.stockMaterial, r.stockGrade,
+      null, excludeId);
+    r.stockOverride = false;
+    if (r.consumedKg > avail + 0.0005) {
+      if (session.role === "admin" && r.overrideStock) {
+        r.stockOverride = true;
+      } else {
+        return { error: "Stock kam hai: " + totalPcs + " pcs x " +
+          r.weightPerPiece + " kg = " + r.consumedKg + " kg " +
+          r.stockGrade + " chahiye, available sirf " + avail + " kg hai." +
+          (session.role === "admin"
+            ? " Confirm karke override kar sakte ho."
+            : " Admin ko bolo — pehle inward entry chahiye.") };
+      }
+    }
+    delete r.overrideStock;
   } else {
     return { error: "Unknown record type" };
   }
@@ -1945,7 +2156,8 @@ function validate(state, kind, raw, session, excludeId) {
 const describe = (kind, r) =>
   kind === "entries" ? r.type + " " + r.material + " " + r.grade + " " + r.qty + "kg"
   : kind === "bills" ? r.type + " bill " + r.bill + " " + r.party + " ₹" + r.amount
-  : r.name + " " + r.part + " " + r.ok + " OK";
+  : r.name + " " + r.part + " " + r.ok + " OK" +
+    (+r.consumedKg > 0 ? " (-" + r.consumedKg + "kg " + r.stockGrade + ")" : "");
 
 // ---------------------------------------------------------------------------
 // 3. API ROUTES
@@ -1993,7 +2205,7 @@ export class StockDO {
 // API calls are never cached. New version -> skipWaiting + claim ->
 // page reloads itself via controllerchange, so changes show immediately.
 const SW_JS = `
-const CACHE = "sairam-v2026-12-30-pwa4";
+const CACHE = "sairam-v2026-12-30-pwa5";
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
@@ -2246,7 +2458,8 @@ async function handleApi(req, env) {
         if (idx < 0) return json({ error: "Trash item not found" }, 404);
         const [item] = state.trash.splice(idx, 1);
         if (op === "restore") {
-          const v = validate(state, item.kind, item.record,
+          const v = validate(state, item.kind,
+            { ...item.record, overrideStock: !!body.overrideStock },
             { role: "admin", actor }, item.record.id);
           if (v.error) return json({ error: "Cannot restore: " + v.error }, 400);
           const rec = { ...item.record, ...v.record,
@@ -2377,42 +2590,63 @@ async function handleApi(req, env) {
       const state = await getState(env);
       await autoBackup(env, state);
       const name = cleanName(body.name);
+      const fields = {
+        weightKg: round3(body.weightKg ?? body.weight) || 0,
+        grade: normGrade(body.grade),
+        material: cleanName(body.material) || "Aluminium",
+      };
+      const fieldsError = () =>
+        !(fields.weightKg > 0)
+          ? "Part ka weight per piece (kg) daalo"
+          : !fields.grade ? "Part ka alloy grade select karo" : null;
       if (body.action === "add") {
         if (!name) return json({ error: "Part name is required" }, 400);
+        if (fieldsError()) return json({ error: fieldsError() }, 400);
         if (state.parts.some((p) =>
             p.name.toLowerCase() === name.toLowerCase()))
           return json({ error: "Part \"" + name + "\" already exists" }, 400);
-        const part = { id: uid(), name };
+        const part = { id: uid(), name, ...fields };
         state.parts.push(part);
-        await commit(env, state, actor, "Part added", name);
+        await commit(env, state, actor, "Part added",
+          name + " " + fields.weightKg + "kg/pc " + fields.grade);
         return json({ ok: true, id: part.id, name });
       }
       const part = state.parts.find((p) => p.id === body.id);
       if (!part) return json({ error: "Part not found" }, 404);
-      if (body.action === "rename") {
+      if (body.action === "update" || body.action === "rename") {
         if (!name) return json({ error: "Part name is required" }, 400);
+        // Legacy rename without fields keeps existing weight/grade.
+        const hasFields = body.weightKg != null || body.weight != null ||
+          body.grade != null || body.material != null;
+        if (hasFields && fieldsError())
+          return json({ error: fieldsError() }, 400);
         if (state.parts.some((p) => p.id !== part.id &&
             p.name.toLowerCase() === name.toLowerCase()))
           return json({ error: "Part \"" + name + "\" already exists" }, 400);
         const old = part.name;
         part.name = name;
-        // Keep history consistent: rename in production + trash records too
-        for (const rec of state.production)
-          if (cleanName(rec.part).toLowerCase() === old.toLowerCase()) {
-            rec.part = name;
-            rec.rev = (+rec.rev || 1) + 1;
-            rec.updatedBy = actor; rec.updatedAt = nowISO();
-          }
-        for (const t of state.trash)
-          if (t.kind === "production" && t.record &&
-              cleanName(t.record.part).toLowerCase() === old.toLowerCase())
-            t.record.part = name;
-        await commit(env, state, actor, "Part renamed", old + " → " + name);
+        if (hasFields) Object.assign(part, fields);
+        // Keep history names consistent. Old production stock snapshots
+        // stay as they were — new weight applies to new production only.
+        if (old.toLowerCase() !== name.toLowerCase()) {
+          for (const rec of state.production)
+            if (cleanName(rec.part).toLowerCase() === old.toLowerCase()) {
+              rec.part = name;
+              rec.rev = (+rec.rev || 1) + 1;
+              rec.updatedBy = actor; rec.updatedAt = nowISO();
+            }
+          for (const t of state.trash)
+            if (t.kind === "production" && t.record &&
+                cleanName(t.record.part).toLowerCase() === old.toLowerCase())
+              t.record.part = name;
+        }
+        await commit(env, state, actor, "Part updated",
+          name + " " + (part.weightKg || 0) + "kg/pc " + (part.grade || ""));
         return json({ ok: true, id: part.id, name });
       }
       if (body.action === "delete") {
         state.parts = state.parts.filter((p) => p.id !== part.id);
-        // Old production records keep the part name; only the list changes.
+        // Old production records + their stock deduction stay as they are.
         await commit(env, state, actor, "Part deleted", part.name);
         return json({ ok: true });
       }
