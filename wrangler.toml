@@ -6,3 +6,15 @@ workers_dev = true
 [[kv_namespaces]]
 binding = "DATA"
 id = "a801b66ad22d4c8d8ce41f7a54b115cd"
+
+# Daily automatic dated backup (00:05 IST = 18:35 UTC)
+[triggers]
+crons = ["35 18 * * *"]
+
+[[durable_objects.bindings]]
+name = "STOCK"
+class_name = "StockDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StockDO"]

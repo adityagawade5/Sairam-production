@@ -6,25 +6,45 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
 
 ## Features
 - Dashboard: total stock, grades, day/night production, pending payments, alerts
-- Raw material inward / outward with alloy grade-wise stock (LM6, LM24, ADC12…)
-- Low-stock alerts (limit adjustable in Settings)
-- Sale / purchase bills, due-date payment alerts (overdue in red), record payment
+- Daily summary card with **Copy for WhatsApp** (no auto-send; paste it yourself)
+- Raw material inward / outward, alloy grade-wise stock, fixed grade list
+  (LM6, LM24, ADC12…), grade spelling normalised (LM-6 = LM6)
+- Validation: outward cannot exceed stock, paid cannot exceed bill amount,
+  duplicate bill numbers blocked, quantities checked
+- Sale / purchase bills with **bill date, GST rate**, due-date alerts for both
+  sale (receive) and purchase (pay), party-wise outstanding
+- **Payment ledger**: every payment with date, mode (cash/UPI/bank/cheque),
+  note and who recorded it; partial-payment history per bill
 - Employee day/night production (OK / reject), employee totals, reject %
-- Search + filters everywhere
-- Reports: date range, PDF (Print → Save as PDF), CSV for Excel
-- Backup download / restore (admin)
+- **Edit** any record (admin), **delete goes to Trash with Undo/Restore**,
+  permanent delete from Trash, full **activity log** (who did what, when)
+- Reports: section + date-range PDF (Print → Save as PDF) and CSV for Excel,
+  totals and **GST summary**
+- **Automatic dated backups** (first change of each day + daily cron),
+  restore from Report tab; manual backup download/restore too
 - Installable on phone home screen (Add to Home Screen)
 
-## Access
+## Access & safety
 - **Admin:** PIN only (no ID) — full access
-- **Employee:** separate PIN — production + inward/outward + stock only.
-  No bills, no rates, cannot edit/delete existing records (enforced server-side)
+- **Employee:** own PIN per employee (add in Report → Employees) — the PIN
+  identifies the employee, name is auto-filled in production, and every
+  login is recorded. Old shared employee PIN still works.
+  Employees: production + inward/outward + stock only. No bills, no rates,
+  cannot edit/delete (enforced server-side)
+- **Per-record, version-checked saving:** each entry/bill/production record
+  saves individually; editing a record someone else just changed is
+  rejected with a refresh message instead of silently overwriting
+- **Offline queue:** entries made without network are queued on the phone
+  and sync automatically when network returns (idempotent, no duplicates)
+- Sessions: 7-day sliding login, proper Logout, back-button guard,
+  session-expired return to login; 5 wrong PINs = 5-minute lock;
+  PIN change / employee deactivation ends old sessions immediately;
+  PINs stored only as SHA-256 hashes
 
 ## Data & deploy
-- Data: Cloudflare KV, binding `DATA`, key `state`
-- Deploy: `npx wrangler deploy` (see `wrangler.toml`)
-- Code is structured in `worker.js`: 1) Page 2) Helpers 3) API routes
-- Sessions: 7-day sliding login (refresh-safe), proper Logout button,
-  back-button/bfcache guard, session-expired auto return to login
-- Security: 5 wrong PINs = 5-minute lock, PIN change ends all old
-  sessions for that role, PINs stored only as SHA-256 hashes
+- Data: Durable Object `StockDO` (serialized, strongly consistent —
+  simultaneous saves cannot overwrite), mirrored to KV binding `DATA`
+  (`state`, `backup:YYYY-MM-DD`)
+- Deploy: `npx wrangler deploy` (see `wrangler.toml`, includes daily cron
+  for the automatic backup)
+- Code is structured in `worker.js`: 1) Page 2) Helpers/validation 3) API
