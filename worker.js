@@ -138,14 +138,26 @@ var kg=function(n){return Number(n||0).toLocaleString("en-IN")+" kg"};
 function toast(m){var t=$("toast");t.textContent=m;t.className="show";
   setTimeout(function(){t.className=""},2600)}
 async function api(path,method,body){
-  var r=await fetch(path,{method:method||"GET",
+  var r;
+  try{r=await fetch(path,{method:method||"GET",
     headers:{"content-type":"application/json","x-token":token},
-    body:body?JSON.stringify(body):undefined});
+    body:body?JSON.stringify(body):undefined});}
+  catch(e){throw new Error("No internet connection. Check network and try again.")}
   var j=await r.json().catch(function(){return{}});
+  if(r.status===401&&path!=="/api/login"&&path!=="/api/setup"){
+    clearSession();loginView("Session expired. Please login again.");
+    throw new Error("Session expired. Please login again.");
+  }
   if(!r.ok)throw new Error(j.error||"Something went wrong");
   return j;
 }
-async function save(msg){await api("/api/save","POST",{state:S});render();if(msg)toast(msg)}
+function clearSession(){
+  token="";role=null;S=null;tab="home";
+  F={q:"",type:"all",grade:"all",bill:"all",shift:"all",pdate:"",from:"",to:"",rtype:"all"};
+  localStorage.removeItem("token");
+}
+async function save(msg){try{await api("/api/save","POST",{state:S});render();if(msg)toast(msg)}
+  catch(e){toast(e.message);load()}}
 
 // ----- derived data ---------------------------------------------------------
 function stockRows(){
@@ -177,7 +189,7 @@ function prodOn(date,shift){
 }
 
 // ----- login ----------------------------------------------------------------
-function loginView(){
+function loginView(msg){
   $("sub").textContent="Stock · Bills · Production";$("lockBtn").innerHTML="";
   $("app").innerHTML='<div class="login"><div class="logo">S</div>'+
   '<h2 style="margin:0 0 4px">Welcome back</h2>'+
@@ -186,9 +198,9 @@ function loginView(){
   '<button data-r="employee">Employee</button></div>'+
   '<label>PIN</label><input id="pin" class="pin" type="password" inputmode="numeric" '+
   'autocomplete="off" placeholder="••••" onkeydown="if(event.key===\\'Enter\\')doLogin()">'+
-  '<button class="primary wide" onclick="doLogin()">Login</button>'+
+  '<button class="primary wide" id="loginBtn" onclick="doLogin()">Login</button>'+
   '<button class="ghost wide" onclick="setup()">Set Admin PIN (first time only)</button>'+
-  '<p id="msg" style="color:var(--red)"></p></div>';
+  '<p id="msg" style="color:var(--red)">'+esc(msg||"")+'</p></div>';
   window._loginRole="admin";
   document.querySelectorAll("#roleSeg button").forEach(function(b){
     b.onclick=function(){window._loginRole=b.dataset.r;
@@ -202,17 +214,28 @@ async function setup(){
   catch(e){$("msg").textContent=e.message}
 }
 async function doLogin(){
-  try{var j=await api("/api/login","POST",{role:window._loginRole,pin:$("pin").value});
-    token=j.token;localStorage.setItem("token",token);tab="home";load();}
-  catch(e){$("msg").textContent=e.message}
+  var pin=$("pin").value.trim();
+  if(!pin){$("msg").textContent="Enter your PIN";return}
+  var btn=$("loginBtn");btn.disabled=true;btn.textContent="Checking…";
+  try{var j=await api("/api/login","POST",{role:window._loginRole,pin:pin});
+    token=j.token;localStorage.setItem("token",token);tab="home";
+    history.replaceState(null,"","/");await load();}
+  catch(e){$("msg").textContent=e.message;$("pin").value="";$("pin").focus()}
+  finally{var b=$("loginBtn");if(b){b.disabled=false;b.textContent="Login"}}
 }
-async function lock(){try{await api("/api/logout","POST",{})}catch(e){}
-  token="";localStorage.removeItem("token");S=null;loginView()}
+async function lock(){
+  if(!confirm("Logout? You will need your PIN to login again."))return;
+  try{await fetch("/api/logout",{method:"POST",
+    headers:{"content-type":"application/json","x-token":token},body:"{}"})}catch(e){}
+  clearSession();history.replaceState(null,"","/");
+  loginView("Logged out successfully.");toast("Logged out");
+}
 async function load(){
+  if(!token){loginView();return}
   try{var j=await api("/api/state");S=j.state;role=j.role;
     S.entries=S.entries||[];S.bills=S.bills||[];S.production=S.production||[];
     S.settings=S.settings||{};render();}
-  catch(e){loginView()}
+  catch(e){if(token)loginView("Could not load. Check internet and refresh.")}
 }
 
 // ----- shell ----------------------------------------------------------------
@@ -220,7 +243,7 @@ var TABS=[["home","⌂","Home"],["stock","▦","Stock"],["entries","⇅","In / O
   ["bills","₹","Bills"],["production","⚙","Production"],["report","⎙","Report"]];
 function render(){
   $("sub").textContent=(role==="admin"?"Admin":"Employee")+" · "+today();
-  $("lockBtn").innerHTML='<button class="ghost small" onclick="lock()">Lock</button>';
+  $("lockBtn").innerHTML='<button class="ghost small" onclick="lock()">Logout</button>';
   var tabs=TABS.filter(function(t){return role==="admin"||t[0]!=="bills"});
   var views={home:vHome,stock:vStock,entries:vEntries,bills:vBills,
     production:vProduction,report:vReport};
@@ -536,12 +559,14 @@ function downloadCSV(){
 function setLow(){S.settings.lowStock=+$("set-low").value||100;save("Low-stock limit saved")}
 async function setEmpPin(){
   if(!$("set-emp").value)return toast("Enter a PIN");
-  await api("/api/setpin","POST",{pin:$("set-emp").value});toast("Employee PIN set");
+  await api("/api/setpin","POST",{pin:$("set-emp").value});
+  toast("Employee PIN set. Old employee logins ended.");$("set-emp").value="";
 }
 async function changeAdminPin(){
   if(!$("set-admin").value)return toast("Enter a new PIN");
   await api("/api/change-pin","POST",{pin:$("set-admin").value});
-  toast("Admin PIN changed");
+  clearSession();history.replaceState(null,"","/");
+  loginView("Admin PIN changed. Login with your new PIN.");
 }
 function backup(){download("sairam-backup-"+today()+".json",
   JSON.stringify({entries:S.entries,bills:S.bills,production:S.production,
@@ -554,6 +579,10 @@ function restore(input){
     S.settings=j.settings||{};save("Backup restored");
   }).catch(function(){toast("Invalid backup file")});
 }
+window.addEventListener("pageshow",function(e){
+  if(e.persisted){if(!token)loginView("Logged out successfully.");else load()}});
+window.addEventListener("popstate",function(){
+  if(!token)loginView();else render()});
 load();
 </script></body></html>`;
 
@@ -582,11 +611,28 @@ async function getState(env) {
 }
 const putState = (env, state) => env.DATA.put("state", JSON.stringify(state));
 
+const SESSION_TTL = 86400 * 7; // 7 days, sliding (renewed on use)
+const validPin = (pin) => /^[0-9]{4,8}$/.test(String(pin || ""));
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
 async function getSession(env, req) {
   const token = req.headers.get("x-token");
   if (!token) return null;
   const raw = await env.DATA.get("sess:" + token);
-  return raw ? JSON.parse(raw) : null;
+  if (!raw) return null;
+  const sess = JSON.parse(raw);
+  // Sliding renewal: extend once a day so active users stay logged in,
+  // inactive sessions still expire after 7 days.
+  if (!sess.exp || sess.exp - Date.now() < SESSION_TTL * 1000 - 86400000) {
+    sess.exp = Date.now() + SESSION_TTL * 1000;
+    await env.DATA.put("sess:" + token, JSON.stringify(sess),
+      { expirationTtl: SESSION_TTL });
+  }
+  return sess;
 }
 
 /** Employee saves may only APPEND entries/production — never edit or delete. */
@@ -608,7 +654,9 @@ export default {
 
     if (path === "/") {
       return new Response(HTML, {
-        headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-store" },
+        headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-store",
+          "x-content-type-options": "nosniff", "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer" },
       });
     }
     if (path === "/manifest.json") {
@@ -633,7 +681,7 @@ export default {
       const state = await getState(env);
       if (state.admin) return json({ error: "Admin PIN already set" }, 400);
       const { pin } = await req.json().catch(() => ({}));
-      if (!pin) return json({ error: "PIN required" }, 400);
+      if (!validPin(pin)) return json({ error: "PIN must be 4-8 digits" }, 400);
       state.admin = { hash: await hash("admin:" + pin) };
       await putState(env, state);
       return json({ ok: true });
@@ -643,35 +691,63 @@ export default {
     if (path === "/api/login" && req.method === "POST") {
       const state = await getState(env);
       const { role, pin = "" } = await req.json().catch(() => ({}));
-      if (role === "admin") {
-        if (!state.admin || state.admin.hash !== (await hash("admin:" + pin)))
-          return json({ error: "Wrong admin PIN" }, 401);
-      } else if (role === "employee") {
-        if (state.empPinHash && state.empPinHash !== (await hash("pin:" + pin)))
-          return json({ error: "Wrong employee PIN" }, 401);
-      } else {
+      if (role !== "admin" && role !== "employee")
         return json({ error: "Invalid role" }, 400);
+      // Brute-force guard: 5 wrong PINs from one IP -> 5 minute lock
+      const ip = req.headers.get("cf-connecting-ip") || "unknown";
+      const failKey = "loginfail:" + role + ":" + ip;
+      const fails = JSON.parse((await env.DATA.get(failKey)) || "null");
+      if (fails && fails.until > Date.now())
+        return json({ error: "Too many wrong PINs. Try again in 5 minutes." }, 429);
+      let ok = false;
+      if (role === "admin") {
+        ok = !!state.admin && safeEqual(state.admin.hash, await hash("admin:" + pin));
+      } else {
+        if (!state.empPinHash)
+          return json({ error: "Employee PIN not set. Ask admin." }, 403);
+        ok = safeEqual(state.empPinHash, await hash("pin:" + pin));
       }
+      if (!ok) {
+        const n = (fails && fails.until > Date.now() - 900000 ? fails.n : 0) + 1;
+        await env.DATA.put(failKey,
+          JSON.stringify({ n, until: n >= 5 ? Date.now() + 300000 : 0 }),
+          { expirationTtl: 900 });
+        return json({ error: "Wrong " + role + " PIN" +
+          (n >= 5 ? ". Locked for 5 minutes." : "") }, 401);
+      }
+      await env.DATA.delete(failKey);
       const token = crypto.randomUUID();
-      await env.DATA.put("sess:" + token, JSON.stringify({ role }),
-        { expirationTtl: 86400 * 7 });
+      const epoch = (state.sessEpoch && state.sessEpoch[role]) || 0;
+      await env.DATA.put("sess:" + token,
+        JSON.stringify({ role, epoch, exp: Date.now() + SESSION_TTL * 1000 }),
+        { expirationTtl: SESSION_TTL });
       return json({ token });
+    }
+
+    // Logout is idempotent: always succeeds, even if session already expired
+    if (path === "/api/logout" && req.method === "POST") {
+      const t = req.headers.get("x-token");
+      if (t) await env.DATA.delete("sess:" + t);
+      return json({ ok: true });
     }
 
     // Everything below needs a session
     const session = await getSession(env, req);
     if (!session) return json({ error: "Login required" }, 401);
     const isAdmin = session.role === "admin";
-
-    if (path === "/api/logout" && req.method === "POST") {
-      await env.DATA.delete("sess:" + req.headers.get("x-token"));
-      return json({ ok: true });
+    // PIN change bumps the epoch, instantly ending all older sessions
+    {
+      const st = await getState(env);
+      const epoch = (st.sessEpoch && st.sessEpoch[session.role]) || 0;
+      if ((session.epoch || 0) !== epoch)
+        return json({ error: "Session ended. Login again." }, 401);
     }
 
     if (path === "/api/state") {
       const state = await getState(env);
       delete state.admin;
       delete state.empPinHash;
+      delete state.sessEpoch;
       if (!isAdmin) {
         state.bills = [];
         state.entries = state.entries.map((e) => ({ ...e, rate: null }));
@@ -682,9 +758,11 @@ export default {
     if (path === "/api/setpin" && req.method === "POST") {
       if (!isAdmin) return json({ error: "Admin only" }, 403);
       const { pin } = await req.json().catch(() => ({}));
-      if (!pin) return json({ error: "PIN required" }, 400);
+      if (!validPin(pin)) return json({ error: "PIN must be 4-8 digits" }, 400);
       const state = await getState(env);
       state.empPinHash = await hash("pin:" + pin);
+      state.sessEpoch = state.sessEpoch || {};
+      state.sessEpoch.employee = (state.sessEpoch.employee || 0) + 1;
       await putState(env, state);
       return json({ ok: true });
     }
@@ -692,9 +770,11 @@ export default {
     if (path === "/api/change-pin" && req.method === "POST") {
       if (!isAdmin) return json({ error: "Admin only" }, 403);
       const { pin } = await req.json().catch(() => ({}));
-      if (!pin) return json({ error: "PIN required" }, 400);
+      if (!validPin(pin)) return json({ error: "PIN must be 4-8 digits" }, 400);
       const state = await getState(env);
       state.admin = { hash: await hash("admin:" + pin) };
+      state.sessEpoch = state.sessEpoch || {};
+      state.sessEpoch.admin = (state.sessEpoch.admin || 0) + 1;
       await putState(env, state);
       return json({ ok: true });
     }
@@ -707,6 +787,7 @@ export default {
       // Credentials/settings are never taken from the client as-is
       state.admin = old.admin;
       state.empPinHash = old.empPinHash;
+      state.sessEpoch = old.sessEpoch;
       state.entries = Array.isArray(state.entries) ? state.entries : [];
       state.production = Array.isArray(state.production) ? state.production : [];
       state.bills = Array.isArray(state.bills) ? state.bills : [];

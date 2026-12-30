@@ -24,3 +24,7 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
 - Data: Cloudflare KV, binding `DATA`, key `state`
 - Deploy: `npx wrangler deploy` (see `wrangler.toml`)
 - Code is structured in `worker.js`: 1) Page 2) Helpers 3) API routes
+- Sessions: 7-day sliding login (refresh-safe), proper Logout button,
+  back-button/bfcache guard, session-expired auto return to login
+- Security: 5 wrong PINs = 5-minute lock, PIN change ends all old
+  sessions for that role, PINs stored only as SHA-256 hashes
