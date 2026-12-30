@@ -1,43 +1,732 @@
-const HTML=`<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Sairam Castalloy Stock App</title><style>body{font-family:system-ui;margin:0;background:#111;color:#eee}header{background:#7c2d12;padding:14px}main{padding:12px;max-width:900px;margin:auto}button{background:#ea580c;color:#fff;border:0;padding:10px 14px;border-radius:8px;margin:3px}input,select{padding:10px;margin:3px;border-radius:8px;border:1px solid #555;background:#222;color:#fff;width:calc(100% - 28px)} .card{background:#1f1f1f;padding:12px;border-radius:12px;margin:10px 0}.red{color:#f87171}.yellow{color:#facc15}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #444;padding:6px;text-align:left}@media print{body{background:#fff;color:#000}button,header,.noprint{display:none}.card{background:#fff}}</style></head><body><header><b>Sairam Castalloy</b> — Stock, Sale/Purchase, Production</header><main id=app></main><script>
-let S=null,role=null,token=localStorage.token||'',tab='home';
-const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function api(p,m='GET',b){let r=await fetch(p,{method:m,headers:{'content-type':'application/json','x-token':token},body:b?JSON.stringify(b):undefined});let j=await r.json();if(!r.ok)throw Error(j.error||'Error');return j}
-async function load(){try{let j=await api('/api/state');S=j.state;role=j.role;render()}catch(e){login()}}
-function login(){ $('app').innerHTML='<div class=card><h2>Login</h2><p>Enter PIN only \u2014 no ID needed.</p><input id=ap type=password inputmode=numeric placeholder="PIN"><button onclick=doLogin("admin")>Admin Login</button><button onclick=doLogin("employee")>Employee Login</button><button onclick=setup()>Set Admin PIN (first time)</button><p id=msg></p></div>'}
-async function setup(){try{await api('/api/setup','POST',{pin:$('ap').value});$('msg').textContent='Admin PIN set. Now Admin Login.'}catch(e){$('msg').textContent=e.message}}
-async function doLogin(r){try{let j=await api('/api/login','POST',{role:r,pin:$('ap').value});token=j.token;localStorage.token=token;load()}catch(e){$('msg').textContent=e.message}}
-async function save(){await api('/api/save','POST',{state:S});render()}
-function stock(){let m={};S.entries.forEach(e=>{let k=e.material+'|'+(e.grade||'Grade not set');m[k]=(m[k]||0)+(e.type=='inward'?+e.qty:-+e.qty)});return m}
-function alerts(){let t=new Date().toISOString().slice(0,10),a=[];Object.entries(stock()).forEach(([k,v])=>{if(v<100)a.push('<p class=yellow>Low stock: '+esc(k)+' = '+v+' kg. Order material.</p>')});if(role=='admin')S.bills.filter(b=>b.type=='sale'&&b.amount-b.paid>0).sort((x,y)=>x.due.localeCompare(y.due)).forEach(b=>{let cls=b.due<t?'red':'yellow';a.push('<p class='+cls+'>Payment '+(b.due<t?'OVERDUE':'due '+b.due)+': '+esc(b.party)+' ₹'+(b.amount-b.paid)+' pending (Bill '+esc(b.bill)+')</p>')});return a.join('')||'<p>No alerts.</p>'}
-function render(){let nav=['home','stock','entries','production'];if(role=='admin')nav.splice(3,0,'bills');nav.push('report');
-let h='<div class=noprint>'+nav.map(n=>'<button onclick="tab=\\''+n+'\\';render()">'+n+'</button>').join('')+'<button onclick="localStorage.token=\\'\\';location.reload()">Lock</button><p>Role: '+role+'</p></div>';
-if(tab=='home')h+='<div class=card><h2>Alerts</h2>'+alerts()+'</div><div class=card><h2>Stock by grade</h2>'+Object.entries(stock()).map(([k,v])=>'<p>'+esc(k)+': <b>'+v+' kg</b></p>').join('')+'</div>';
-if(tab=='stock')h+='<div class=card><h2>Grade-wise Stock</h2><table><tr><th>Material | Grade</th><th>kg</th></tr>'+Object.entries(stock()).map(([k,v])=>'<tr><td>'+esc(k)+'</td><td>'+v+'</td></tr>').join('')+'</table></div>';
-if(tab=='entries')h+='<div class=card><h2>Inward / Outward</h2><select id=et><option>inward</option><option>outward</option></select><input id=em placeholder="Material e.g. Aluminium Alloy"><input id=eg placeholder="Grade e.g. LM6 / LM24 / ADC12"><input id=eq type=number placeholder="Qty kg"><input id=ep placeholder="Party / Supplier">'+(role=='admin'?'<input id=er type=number placeholder="Rate per kg">':'')+'<input id=ed type=date><button onclick=addEntry()>Add Entry</button></div><div class=card>'+S.entries.slice().reverse().map(e=>'<p>'+e.date+' '+e.type+' '+esc(e.material)+' '+esc(e.grade)+' '+e.qty+'kg '+esc(e.party)+(role=='admin'&&e.rate?' @₹'+e.rate:'')+'</p>').join('')+'</div>';
-if(tab=='bills'&&role=='admin')h+='<div class=card><h2>Sale / Purchase</h2><select id=bt><option>sale</option><option>purchase</option></select><input id=bp placeholder=Party><input id=bb placeholder="Bill no"><input id=ba type=number placeholder=Amount><input id=bpaid type=number placeholder="Paid amount"><input id=bd type=date title="Due date"><button onclick=addBill()>Add Bill</button></div><div class=card>'+S.bills.slice().reverse().map((b,i)=>'<p>'+b.type+' '+esc(b.party)+' Bill '+esc(b.bill)+' ₹'+b.amount+' Paid ₹'+b.paid+' Pending ₹'+(b.amount-b.paid)+' Due '+b.due+' <button onclick=payBill('+(S.bills.length-1-i)+')>Record Payment</button></p>').join('')+'</div>';
-if(tab=='production'){let today=new Date().toISOString().slice(0,10);let d=S.production.filter(p=>p.date==today&&p.shift=='day').reduce((a,p)=>a+ +p.ok,0),n=S.production.filter(p=>p.date==today&&p.shift=='night').reduce((a,p)=>a+ +p.ok,0);h+='<div class=card><h2>Production Today — Day: '+d+' OK | Night: '+n+' OK</h2><input id=pn placeholder="Employee name"><select id=ps><option>day</option><option>night</option></select><input id=pp placeholder="Part / Item"><input id=pok type=number placeholder="OK qty"><input id=prej type=number placeholder="Reject qty"><input id=pd type=date><input id=pr placeholder=Remarks><button onclick=addProd()>Add Production</button></div><div class=card>'+S.production.slice().reverse().map(p=>'<p>'+p.date+' '+p.shift+' shift — '+esc(p.name)+' '+esc(p.part)+' OK '+p.ok+' Reject '+p.reject+' '+esc(p.remarks)+'</p>').join('')+'</div>'}
-if(tab=='report')h+='<div class=card><h2>Sairam Castalloy Report</h2><p>'+new Date().toLocaleString()+'</p><h3>Stock</h3>'+Object.entries(stock()).map(([k,v])=>'<p>'+esc(k)+': '+v+' kg</p>').join('')+'<h3>Entries</h3>'+S.entries.map(e=>'<p>'+e.date+' '+e.type+' '+esc(e.material)+' '+esc(e.grade)+' '+e.qty+'kg</p>').join('')+(role=='admin'?'<h3>Bills</h3>'+S.bills.map(b=>'<p>'+b.type+' '+esc(b.party)+' ₹'+b.amount+' pending ₹'+(b.amount-b.paid)+' due '+b.due+'</p>').join(''):'')+'<h3>Production</h3>'+S.production.map(p=>'<p>'+p.date+' '+p.shift+' '+esc(p.name)+' '+esc(p.part)+' OK '+p.ok+' Reject '+p.reject+'</p>').join('')+'<button class=noprint onclick=window.print()>Download PDF (Print → Save as PDF)</button></div>'+(role=='admin'?'<div class=card><h3>Employee PIN</h3><input id=pin placeholder="Set employee PIN"><button onclick=setPin()>Set PIN</button></div>':'');
-$('app').innerHTML=h;let d=new Date().toISOString().slice(0,10);['ed','pd'].forEach(i=>{if($(i))$(i).value=d});if($('bd')){let x=new Date();x.setDate(x.getDate()+30);$('bd').value=x.toISOString().slice(0,10)}}
-function addEntry(){S.entries.push({type:$('et').value,material:$('em').value,grade:$('eg').value,qty:+$('eq').value,party:$('ep').value,rate:role=='admin'?+($('er').value||0):null,date:$('ed').value});save()}
-function addBill(){S.bills.push({type:$('bt').value,party:$('bp').value,bill:$('bb').value,amount:+$('ba').value,paid:+$('bpaid').value||0,due:$('bd').value});save()}
-function payBill(i){let v=prompt('Payment received amount ₹');if(v){S.bills[i].paid+=+v;save()}}
-function addProd(){S.production.push({name:$('pn').value,shift:$('ps').value,part:$('pp').value,ok:+$('pok').value,reject:+$('prej').value||0,date:$('pd').value,remarks:$('pr').value});save()}
-async function setPin(){await api('/api/setpin','POST',{pin:$('pin').value});alert('Employee PIN set')}
+/**
+ * Sairam Castalloy — Stock, Bills & Production
+ * Cloudflare Worker (single file, no build step)
+ *
+ * Sections:
+ *   1. Page (HTML + CSS + client JS)  — modern, minimal, mobile-first
+ *   2. Helpers                        — hashing, JSON, state, sessions
+ *   3. API routes                     — setup / login / state / save / PINs
+ *
+ * Data lives in Cloudflare KV (binding: DATA), key "state":
+ *   { entries[], bills[], production[], settings{}, admin{}, empPinHash }
+ * Existing data keeps working — field names are unchanged.
+ *
+ * Access rules (enforced on the server, not just hidden in UI):
+ *   - Admin (PIN only): everything.
+ *   - Employee (own PIN): add inward/outward + production, view stock.
+ *     No bills, no rates, cannot edit/delete existing records.
+ */
+
+// ---------------------------------------------------------------------------
+// 1. PAGE
+// ---------------------------------------------------------------------------
+const HTML = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Sairam Castalloy</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<style>
+:root{
+  --bg:#f6f6f4; --card:#fff; --ink:#1a1a1a; --muted:#737373; --line:#e7e5e0;
+  --accent:#e4570b; --accent-soft:#fff1e8; --green:#15803d; --green-soft:#eaf7ee;
+  --red:#dc2626; --red-soft:#fdecec; --amber:#b45309; --amber-soft:#fef6e0;
+  --radius:16px; --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  font-size:15px;line-height:1.45}
+header{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:860px;margin:auto;padding:12px 16px;display:flex;align-items:center;gap:10px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--ink);color:#fff;
+  display:grid;place-items:center;font-weight:700;font-size:15px}
+.bar h1{font-size:16px;margin:0;line-height:1.15}
+.bar small{color:var(--muted);font-size:12px}
+.bar .sp{flex:1}
+main{max-width:860px;margin:auto;padding:16px 16px 96px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:16px;margin:0 0 14px}
+.card h2{font-size:15px;margin:0 0 12px}
+.card h3{font-size:13px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(min-width:640px){.grid{grid-template-columns:repeat(4,1fr)}}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:14px}
+.stat .n{font-size:22px;font-weight:700;letter-spacing:-.02em}
+.stat .l{color:var(--muted);font-size:12px;margin-top:2px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
+  border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-size:15px}
+input:focus,select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.row{display:flex;gap:10px}.row>*{flex:1}
+button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:11px 16px;
+  background:var(--ink);color:#fff;cursor:pointer}
+button:active{transform:scale(.98)}
+button.primary{background:var(--accent)}
+button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+button.small{padding:7px 12px;font-size:13px;border-radius:10px}
+button.danger{background:var(--red-soft);color:var(--red)}
+button.wide{width:100%;margin-top:14px}
+.seg{display:flex;background:#efeeea;border-radius:12px;padding:4px;gap:4px}
+.seg button{flex:1;background:transparent;color:var(--muted);padding:9px}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.chip{white-space:nowrap;padding:7px 13px;border-radius:999px;border:1px solid var(--line);
+  background:#fff;color:var(--muted);font-weight:600;font-size:13px}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0;padding-bottom:2px}
+.item .grow{flex:1;min-width:0}
+.item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .s{color:var(--muted);font-size:13px}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.b-in{background:var(--green-soft);color:var(--green)}
+.b-out{background:var(--accent-soft);color:var(--accent)}
+.b-red{background:var(--red-soft);color:var(--red)}
+.b-amber{background:var(--amber-soft);color:var(--amber)}
+.b-grey{background:#efeeea;color:var(--muted)}
+.amt{font-weight:700;white-space:nowrap}
+.alert{display:flex;gap:10px;padding:12px;border-radius:12px;margin-bottom:10px;font-size:14px}
+.alert.red{background:var(--red-soft)} .alert.amber{background:var(--amber-soft)}
+.empty{color:var(--muted);text-align:center;padding:22px 0}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:rgba(255,255,255,.95);
+  backdrop-filter:blur(8px);border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom)}
+nav .in{max-width:860px;margin:auto;display:flex}
+nav button{flex:1;background:none;color:var(--muted);border-radius:0;padding:9px 2px 7px;
+  font-size:11px;font-weight:600}
+nav button .ic{display:block;font-size:19px;line-height:1.2}
+nav button.on{color:var(--accent)}
+.login{max-width:380px;margin:8vh auto 0}
+.login .logo{width:52px;height:52px;border-radius:16px;font-size:22px;margin-bottom:14px}
+.pin{font-size:26px;letter-spacing:.35em;text-align:center;padding:14px}
+#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);
+  background:var(--ink);color:#fff;padding:11px 18px;border-radius:999px;font-weight:600;
+  opacity:0;pointer-events:none;transition:.25s;z-index:20;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line)}
+@media print{
+  body{background:#fff} header,nav,.noprint,#toast{display:none!important}
+  main{padding:0;max-width:none} .card{box-shadow:none;border:0;padding:0}
+}
+</style></head>
+<body>
+<header><div class="bar">
+  <div class="logo">S</div>
+  <div><h1>Sairam Castalloy</h1><small id="sub">Stock · Bills · Production</small></div>
+  <div class="sp"></div><span id="lockBtn"></span>
+</div></header>
+<main id="app"></main>
+<div id="toast"></div>
+<script>
+"use strict";
+// ----- tiny helpers ---------------------------------------------------------
+var S=null, role=null, tab="home", token=localStorage.getItem("token")||"";
+var F={q:"",type:"all",grade:"all",bill:"all",shift:"all",pdate:"",from:"",to:"",rtype:"all"};
+var $=function(id){return document.getElementById(id)};
+var esc=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})};
+var today=function(){return new Date().toISOString().slice(0,10)};
+var inr=function(n){return "₹"+Number(n||0).toLocaleString("en-IN")};
+var kg=function(n){return Number(n||0).toLocaleString("en-IN")+" kg"};
+function toast(m){var t=$("toast");t.textContent=m;t.className="show";
+  setTimeout(function(){t.className=""},2600)}
+async function api(path,method,body){
+  var r=await fetch(path,{method:method||"GET",
+    headers:{"content-type":"application/json","x-token":token},
+    body:body?JSON.stringify(body):undefined});
+  var j=await r.json().catch(function(){return{}});
+  if(!r.ok)throw new Error(j.error||"Something went wrong");
+  return j;
+}
+async function save(msg){await api("/api/save","POST",{state:S});render();if(msg)toast(msg)}
+
+// ----- derived data ---------------------------------------------------------
+function stockRows(){
+  var m={};
+  S.entries.forEach(function(e){
+    var k=e.material+"|"+(e.grade||"Grade not set");
+    if(!m[k])m[k]={material:e.material,grade:e.grade||"Grade not set",qty:0};
+    m[k].qty+=(e.type==="inward"?1:-1)*(+e.qty||0);
+  });
+  return Object.values(m).sort(function(a,b){return a.grade.localeCompare(b.grade)});
+}
+function lowLimit(){return (S.settings&&+S.settings.lowStock)||100}
+function pending(b){return Math.max(0,(+b.amount||0)-(+b.paid||0))}
+function alerts(){
+  var out=[],t=today();
+  stockRows().forEach(function(r){if(r.qty<lowLimit())
+    out.push({cls:"amber",text:"Low stock — "+r.material+" ("+r.grade+"): "+kg(r.qty)+". Order material."})});
+  if(role==="admin")S.bills.filter(function(b){return b.type==="sale"&&pending(b)>0})
+    .sort(function(a,b){return String(a.due).localeCompare(String(b.due))})
+    .forEach(function(b){
+      var over=b.due<t;
+      out.push({cls:over?"red":"amber",text:(over?"Payment OVERDUE":"Payment due "+b.due)+
+        " — "+b.party+": "+inr(pending(b))+" pending (Bill "+b.bill+")"})});
+  return out;
+}
+function prodOn(date,shift){
+  return S.production.filter(function(p){return p.date===date&&(!shift||p.shift===shift)})
+    .reduce(function(a,p){return{ok:a.ok+(+p.ok||0),rej:a.rej+(+p.reject||0)}},{ok:0,rej:0});
+}
+
+// ----- login ----------------------------------------------------------------
+function loginView(){
+  $("sub").textContent="Stock · Bills · Production";$("lockBtn").innerHTML="";
+  $("app").innerHTML='<div class="login"><div class="logo">S</div>'+
+  '<h2 style="margin:0 0 4px">Welcome back</h2>'+
+  '<p style="color:var(--muted);margin:0 0 18px">Enter your PIN to continue. No ID needed.</p>'+
+  '<div class="seg" id="roleSeg"><button data-r="admin" class="on">Admin</button>'+
+  '<button data-r="employee">Employee</button></div>'+
+  '<label>PIN</label><input id="pin" class="pin" type="password" inputmode="numeric" '+
+  'autocomplete="off" placeholder="••••" onkeydown="if(event.key===\\'Enter\\')doLogin()">'+
+  '<button class="primary wide" onclick="doLogin()">Login</button>'+
+  '<button class="ghost wide" onclick="setup()">Set Admin PIN (first time only)</button>'+
+  '<p id="msg" style="color:var(--red)"></p></div>';
+  window._loginRole="admin";
+  document.querySelectorAll("#roleSeg button").forEach(function(b){
+    b.onclick=function(){window._loginRole=b.dataset.r;
+      document.querySelectorAll("#roleSeg button").forEach(function(x){
+        x.classList.toggle("on",x===b)})}});
+  setTimeout(function(){$("pin").focus()},50);
+}
+async function setup(){
+  try{await api("/api/setup","POST",{pin:$("pin").value});
+    toast("Admin PIN set — now login");}
+  catch(e){$("msg").textContent=e.message}
+}
+async function doLogin(){
+  try{var j=await api("/api/login","POST",{role:window._loginRole,pin:$("pin").value});
+    token=j.token;localStorage.setItem("token",token);tab="home";load();}
+  catch(e){$("msg").textContent=e.message}
+}
+async function lock(){try{await api("/api/logout","POST",{})}catch(e){}
+  token="";localStorage.removeItem("token");S=null;loginView()}
+async function load(){
+  try{var j=await api("/api/state");S=j.state;role=j.role;
+    S.entries=S.entries||[];S.bills=S.bills||[];S.production=S.production||[];
+    S.settings=S.settings||{};render();}
+  catch(e){loginView()}
+}
+
+// ----- shell ----------------------------------------------------------------
+var TABS=[["home","⌂","Home"],["stock","▦","Stock"],["entries","⇅","In / Out"],
+  ["bills","₹","Bills"],["production","⚙","Production"],["report","⎙","Report"]];
+function render(){
+  $("sub").textContent=(role==="admin"?"Admin":"Employee")+" · "+today();
+  $("lockBtn").innerHTML='<button class="ghost small" onclick="lock()">Lock</button>';
+  var tabs=TABS.filter(function(t){return role==="admin"||t[0]!=="bills"});
+  var views={home:vHome,stock:vStock,entries:vEntries,bills:vBills,
+    production:vProduction,report:vReport};
+  $("app").innerHTML=views[tab]()+ '<nav><div class="in">'+tabs.map(function(t){
+    return '<button class="'+(tab===t[0]?"on":"")+'" onclick="go(\\''+t[0]+'\\')">'+
+      '<span class="ic">'+t[1]+'</span>'+t[2]+'</button>'}).join("")+'</div></nav>';
+  wireSeg("eSeg","_etype");wireSeg("bSeg","_btype");wireSeg("pSeg","_shift");
+  ["e-date","p-date"].forEach(function(id){if($(id)&&!$(id).value)$(id).value=today()});
+  if($("b-due")&&!$("b-due").value){
+    var d=new Date();d.setDate(d.getDate()+30);$("b-due").value=d.toISOString().slice(0,10)}
+  if($("p-filter-date")&&!F.pdate)$("p-filter-date").value="";
+}
+function wireSeg(id,key){
+  var box=$(id);if(!box)return;
+  var btns=box.querySelectorAll("button");
+  if(!window[key])window[key]=btns[0].dataset.t;
+  btns.forEach(function(b){
+    b.classList.toggle("on",b.dataset.t===window[key]);
+    b.onclick=function(){window[key]=b.dataset.t;
+      btns.forEach(function(x){x.classList.toggle("on",x===b)})};
+  });
+}
+function go(t){tab=t;F.q="";render();window.scrollTo(0,0)}
+function searchBox(ph){return '<input id="searchBox" placeholder="'+ph+'" value="'+esc(F.q)+
+  '" oninput="F.q=this.value;renderKeep(this)">'}
+function renderKeep(el){var v=el.value,pos=el.selectionStart;render();
+  var n=$("searchBox");if(n){n.focus();n.setSelectionRange(pos,pos)}}
+function match(q){return !F.q||q.toLowerCase().indexOf(F.q.toLowerCase())>-1}
+
+// ----- Home / dashboard -----------------------------------------------------
+function vHome(){
+  var rows=stockRows(),total=rows.reduce(function(a,r){return a+r.qty},0);
+  var day=prodOn(today(),"day"),night=prodOn(today(),"night");
+  var recv=role==="admin"?S.bills.filter(function(b){return b.type==="sale"})
+    .reduce(function(a,b){return a+pending(b)},0):0;
+  var al=alerts();
+  var h='<div class="grid">'+
+    stat(kg(total),"Total stock")+
+    stat(rows.length,"Material grades")+
+    stat(day.ok+" / "+night.ok,"Today OK · Day / Night")+
+    (role==="admin"?stat(inr(recv),"Sale payment pending")
+                   :stat(day.rej+night.rej,"Today rejects"))+
+    '</div><div style="height:14px"></div>';
+  h+='<div class="card"><h2>Alerts</h2>'+(al.length?al.map(function(a){
+    return '<div class="alert '+a.cls+'">'+esc(a.text)+'</div>'}).join("")
+    :'<p class="empty">All good. No alerts.</p>')+'</div>';
+  h+='<div class="card"><h2>Stock by grade</h2>'+(rows.length?rows.map(function(r){
+    return '<div class="item"><div class="grow"><div class="t">'+esc(r.material)+'</div>'+
+      '<div class="s">Grade '+esc(r.grade)+'</div></div>'+
+      (r.qty<lowLimit()?'<span class="badge b-amber">Low</span>':"")+
+      '<span class="amt">'+kg(r.qty)+'</span></div>'}).join("")
+    :'<p class="empty">No stock yet. Add an inward entry.</p>')+'</div>';
+  h+='<div class="row noprint"><button class="primary" onclick="go(\\'entries\\')">+ Inward / Outward</button>'+
+     '<button onclick="go(\\'production\\')">+ Production</button></div>';
+  return h;
+}
+function stat(n,l){return '<div class="stat"><div class="n">'+esc(n)+'</div><div class="l">'+l+'</div></div>'}
+
+// ----- Stock ----------------------------------------------------------------
+function vStock(){
+  var rows=stockRows();
+  var grades=["all"].concat(rows.map(function(r){return r.grade})
+    .filter(function(g,i,a){return a.indexOf(g)===i}));
+  var list=rows.filter(function(r){
+    return (F.grade==="all"||r.grade===F.grade)&&match(r.material+" "+r.grade)});
+  return '<div class="card"><h2>Grade-wise stock</h2>'+searchBox("Search material or grade…")+
+    '<div class="chips" style="margin-top:10px">'+grades.map(function(g){
+      return '<button class="chip '+(F.grade===g?"on":"")+'" onclick="F.grade=\\''+
+        esc(g)+'\\';render()">'+(g==="all"?"All grades":esc(g))+'</button>'}).join("")+'</div>'+
+    (list.length?'<table><tr><th>Material</th><th>Grade</th><th style="text-align:right">Stock</th></tr>'+
+      list.map(function(r){return '<tr><td>'+esc(r.material)+'</td><td>'+esc(r.grade)+
+        (r.qty<lowLimit()?' <span class="badge b-amber">Low</span>':"")+
+        '</td><td style="text-align:right"><b>'+kg(r.qty)+'</b></td></tr>'}).join("")+'</table>'
+      :'<p class="empty">Nothing found.</p>')+'</div>';
+}
+
+// ----- Inward / Outward -----------------------------------------------------
+function vEntries(){
+  var list=S.entries.map(function(e,i){return{e:e,i:i}}).reverse().filter(function(x){
+    return (F.type==="all"||x.e.type===F.type)&&
+      match(x.e.material+" "+x.e.grade+" "+x.e.party+" "+x.e.date)});
+  var grades=[...new Set(S.entries.map(function(e){return e.grade}).filter(Boolean))];
+  var mats=[...new Set(S.entries.map(function(e){return e.material}).filter(Boolean))];
+  return '<div class="card"><h2>Add entry</h2>'+
+    '<div class="seg" id="eSeg"><button data-t="inward" class="on">↓ Inward (received)</button>'+
+    '<button data-t="outward">↑ Outward (sent)</button></div>'+
+    '<label>Material</label><input id="e-mat" list="mats" placeholder="e.g. Aluminium Alloy">'+
+    '<datalist id="mats">'+mats.map(function(m){return '<option value="'+esc(m)+'">'}).join("")+'</datalist>'+
+    '<div class="row"><div><label>Grade</label><input id="e-grade" list="grades" placeholder="LM6 / LM24 / ADC12">'+
+    '<datalist id="grades">'+grades.map(function(g){return '<option value="'+esc(g)+'">'}).join("")+'</datalist></div>'+
+    '<div><label>Quantity (kg)</label><input id="e-qty" type="number" inputmode="decimal" placeholder="0"></div></div>'+
+    '<div class="row"><div><label>Party / Supplier</label><input id="e-party" placeholder="Name"></div>'+
+    '<div><label>Date</label><input id="e-date" type="date"></div></div>'+
+    (role==="admin"?'<label>Rate per kg (₹, admin only)</label><input id="e-rate" type="number" inputmode="decimal" placeholder="0">':"")+
+    '<button class="primary wide" onclick="addEntry()">Save entry</button></div>'+
+    '<div class="card"><h2>History</h2>'+searchBox("Search material, grade, party…")+
+    '<div class="chips" style="margin-top:10px">'+["all","inward","outward"].map(function(t){
+      return '<button class="chip '+(F.type===t?"on":"")+'" onclick="F.type=\\''+t+'\\';render()">'+
+        (t==="all"?"All":t)+'</button>'}).join("")+'</div>'+
+    (list.length?list.map(function(x){var e=x.e;
+      return '<div class="item"><span class="badge '+(e.type==="inward"?"b-in":"b-out")+'">'+
+        e.type+'</span><div class="grow"><div class="t">'+esc(e.material)+' · '+esc(e.grade||"-")+'</div>'+
+        '<div class="s">'+esc(e.date)+' · '+esc(e.party||"-")+
+        (role==="admin"&&e.rate?' · '+inr(e.rate)+'/kg':"")+'</div></div>'+
+        '<span class="amt">'+(e.type==="inward"?"+":"−")+kg(e.qty)+'</span>'+
+        (role==="admin"?'<button class="danger small" onclick="del(\\'entries\\','+x.i+')">✕</button>':"")+
+        '</div>'}).join(""):'<p class="empty">No entries.</p>')+'</div>';
+}
+function addEntry(){
+  var qty=+$("e-qty").value;
+  if(!$("e-mat").value.trim()||!(qty>0))return toast("Material and quantity are required");
+  S.entries.push({type:window._etype||"inward",material:$("e-mat").value.trim(),
+    grade:$("e-grade").value.trim(),qty:qty,party:$("e-party").value.trim(),
+    rate:role==="admin"?+($("e-rate").value||0):null,date:$("e-date").value||today()});
+  save("Entry saved");
+}
+
+// ----- Bills (admin) --------------------------------------------------------
+function vBills(){
+  var t=today();
+  var recv=S.bills.filter(function(b){return b.type==="sale"})
+    .reduce(function(a,b){return a+pending(b)},0);
+  var pay=S.bills.filter(function(b){return b.type==="purchase"})
+    .reduce(function(a,b){return a+pending(b)},0);
+  var list=S.bills.map(function(b,i){return{b:b,i:i}}).reverse().filter(function(x){
+    return (F.bill==="all"||x.b.type===F.bill||
+      (F.bill==="pending"&&pending(x.b)>0))&&match(x.b.party+" "+x.b.bill)});
+  return '<div class="grid" style="grid-template-columns:1fr 1fr">'+
+    stat(inr(recv),"To receive (sale)")+stat(inr(pay),"To pay (purchase)")+'</div>'+
+    '<div style="height:14px"></div>'+
+    '<div class="card"><h2>Add bill</h2>'+
+    '<div class="seg" id="bSeg"><button data-t="sale" class="on">Sale</button>'+
+    '<button data-t="purchase">Purchase</button></div>'+
+    '<div class="row"><div><label>Party</label><input id="b-party" placeholder="Name"></div>'+
+    '<div><label>Bill no.</label><input id="b-no" placeholder="001"></div></div>'+
+    '<div class="row"><div><label>Amount (₹)</label><input id="b-amt" type="number" inputmode="decimal"></div>'+
+    '<div><label>Paid (₹)</label><input id="b-paid" type="number" inputmode="decimal" placeholder="0"></div></div>'+
+    '<label>Payment due date</label><input id="b-due" type="date">'+
+    '<div class="chips" style="margin-top:8px">'+[15,30,45,60].map(function(d){
+      return '<button class="chip" onclick="dueIn('+d+')">'+d+' days</button>'}).join("")+'</div>'+
+    '<button class="primary wide" onclick="addBill()">Save bill</button></div>'+
+    '<div class="card"><h2>Bills</h2>'+searchBox("Search party or bill no.…")+
+    '<div class="chips" style="margin-top:10px">'+
+    [["all","All"],["sale","Sale"],["purchase","Purchase"],["pending","Pending only"]]
+      .map(function(x){return '<button class="chip '+(F.bill===x[0]?"on":"")+
+        '" onclick="F.bill=\\''+x[0]+'\\';render()">'+x[1]+'</button>'}).join("")+'</div>'+
+    (list.length?list.map(function(x){var b=x.b,p=pending(b),over=p>0&&b.due<t;
+      return '<div class="item"><div class="grow"><div class="t">'+esc(b.party)+
+        ' <span class="badge b-grey">'+b.type+'</span> '+
+        (p===0?'<span class="badge b-in">Paid</span>':
+          over?'<span class="badge b-red">Overdue</span>':
+               '<span class="badge b-amber">Due '+esc(b.due)+'</span>')+'</div>'+
+        '<div class="s">Bill '+esc(b.bill)+' · Total '+inr(b.amount)+' · Paid '+inr(b.paid)+'</div></div>'+
+        '<div style="text-align:right"><div class="amt">'+inr(p)+'</div>'+
+        '<div class="s">pending</div></div>'+
+        (p>0?'<button class="small" onclick="payBill('+x.i+')">Record payment</button>':"")+
+        '<button class="danger small" onclick="del(\\'bills\\','+x.i+')">✕</button></div>'}).join("")
+      :'<p class="empty">No bills.</p>')+'</div>';
+}
+function dueIn(d){var x=new Date();x.setDate(x.getDate()+d);
+  $("b-due").value=x.toISOString().slice(0,10)}
+function addBill(){
+  if(!$("b-party").value.trim()||!(+$("b-amt").value>0))
+    return toast("Party and amount are required");
+  S.bills.push({type:window._btype||"sale",party:$("b-party").value.trim(),
+    bill:$("b-no").value.trim(),amount:+$("b-amt").value,
+    paid:+$("b-paid").value||0,due:$("b-due").value||today()});
+  save("Bill saved");
+}
+function payBill(i){
+  var v=prompt("Payment received for "+S.bills[i].party+" (₹). Pending: "+inr(pending(S.bills[i])));
+  if(v===null)return; v=+v;
+  if(!(v>0))return toast("Enter a valid amount");
+  S.bills[i].paid=(+S.bills[i].paid||0)+v; save("Payment recorded");
+}
+
+// ----- Production -----------------------------------------------------------
+function vProduction(){
+  var d=prodOn(today(),"day"),n=prodOn(today(),"night");
+  var list=S.production.map(function(p,i){return{p:p,i:i}}).reverse().filter(function(x){
+    return (F.shift==="all"||x.p.shift===F.shift)&&
+      (!F.pdate||x.p.date===F.pdate)&&match(x.p.name+" "+x.p.part+" "+x.p.date)});
+  var byEmp={};
+  S.production.forEach(function(p){if(!byEmp[p.name])byEmp[p.name]={ok:0,rej:0};
+    byEmp[p.name].ok+=+p.ok||0;byEmp[p.name].rej+=+p.reject||0});
+  return '<div class="grid" style="grid-template-columns:1fr 1fr">'+
+    stat(d.ok+" OK","☀ Day shift today · "+d.rej+" reject")+
+    stat(n.ok+" OK","☾ Night shift today · "+n.rej+" reject")+'</div>'+
+    '<div style="height:14px"></div>'+
+    '<div class="card"><h2>Add production</h2>'+
+    '<div class="seg" id="pSeg"><button data-t="day" class="on">☀ Day shift</button>'+
+    '<button data-t="night">☾ Night shift</button></div>'+
+    '<div class="row"><div><label>Employee</label><input id="p-name" placeholder="Name"></div>'+
+    '<div><label>Date</label><input id="p-date" type="date"></div></div>'+
+    '<label>Part / Item</label><input id="p-part" placeholder="Part name">'+
+    '<div class="row"><div><label>OK quantity</label><input id="p-ok" type="number" inputmode="numeric"></div>'+
+    '<div><label>Reject quantity</label><input id="p-rej" type="number" inputmode="numeric" placeholder="0"></div></div>'+
+    '<label>Remarks</label><input id="p-rem" placeholder="Optional">'+
+    '<button class="primary wide" onclick="addProd()">Save production</button></div>'+
+    '<div class="card"><h2>Employee totals (all time)</h2>'+
+    (Object.keys(byEmp).length?Object.keys(byEmp).sort().map(function(name){
+      var e=byEmp[name],pct=e.ok+e.rej?Math.round(e.rej/(e.ok+e.rej)*100):0;
+      return '<div class="item"><div class="grow"><div class="t">'+esc(name)+'</div>'+
+        '<div class="s">Reject '+pct+'%</div></div><span class="amt">'+e.ok+' OK</span>'+
+        '<span class="badge '+(pct>10?"b-red":"b-grey")+'">'+e.rej+' rej</span></div>'}).join("")
+      :'<p class="empty">No production yet.</p>')+'</div>'+
+    '<div class="card"><h2>History</h2>'+searchBox("Search employee or part…")+
+    '<div class="row" style="margin-top:10px"><div class="chips">'+
+    [["all","All shifts"],["day","☀ Day"],["night","☾ Night"]].map(function(x){
+      return '<button class="chip '+(F.shift===x[0]?"on":"")+'" onclick="F.shift=\\''+
+        x[0]+'\\';render()">'+x[1]+'</button>'}).join("")+'</div>'+
+    '<input id="p-filter-date" type="date" value="'+esc(F.pdate)+
+    '" onchange="F.pdate=this.value;render()" style="max-width:170px"></div>'+
+    (list.length?list.map(function(x){var p=x.p;
+      return '<div class="item"><span class="badge b-grey">'+(p.shift==="night"?"☾ Night":"☀ Day")+
+        '</span><div class="grow"><div class="t">'+esc(p.name)+' · '+esc(p.part)+'</div>'+
+        '<div class="s">'+esc(p.date)+(p.remarks?' · '+esc(p.remarks):"")+'</div></div>'+
+        '<span class="amt">'+p.ok+' OK</span>'+
+        '<span class="badge b-grey">'+p.reject+' rej</span>'+
+        (role==="admin"?'<button class="danger small" onclick="del(\\'production\\','+x.i+')">✕</button>':"")+
+        '</div>'}).join(""):'<p class="empty">No records.</p>')+'</div>';
+}
+function addProd(){
+  if(!$("p-name").value.trim()||!$("p-part").value.trim())
+    return toast("Employee and part are required");
+  S.production.push({name:$("p-name").value.trim(),shift:window._shift||"day",
+    part:$("p-part").value.trim(),ok:+$("p-ok").value||0,
+    reject:+$("p-rej").value||0,date:$("p-date").value||today(),
+    remarks:$("p-rem").value.trim()});
+  save("Production saved");
+}
+function del(kind,i){
+  if(!confirm("Delete this record?"))return;
+  S[kind].splice(i,1);save("Deleted");
+}
+
+// ----- Report / settings ----------------------------------------------------
+function inRange(d){return(!F.from||d>=F.from)&&(!F.to||d<=F.to)}
+function vReport(){
+  var entries=S.entries.filter(function(e){return inRange(e.date)});
+  var bills=role==="admin"?S.bills.filter(function(b){return inRange(b.due)}):[];
+  var prod=S.production.filter(function(p){return inRange(p.date)});
+  var show=function(k){return F.rtype==="all"||F.rtype===k};
+  var h='<div class="card noprint"><h2>Report</h2>'+
+    '<div class="chips">'+[["all","Everything"],["stock","Stock"],["entries","In / Out"],
+      ["bills","Bills"],["production","Production"]]
+      .filter(function(x){return role==="admin"||x[0]!=="bills"})
+      .map(function(x){return '<button class="chip '+(F.rtype===x[0]?"on":"")+
+        '" onclick="F.rtype=\\''+x[0]+'\\';render()">'+x[1]+'</button>'}).join("")+'</div>'+
+    '<div class="row"><div><label>From</label><input type="date" value="'+esc(F.from)+
+    '" onchange="F.from=this.value;render()"></div>'+
+    '<div><label>To</label><input type="date" value="'+esc(F.to)+
+    '" onchange="F.to=this.value;render()"></div></div>'+
+    '<div class="row" style="margin-top:14px"><button class="primary" onclick="window.print()">⎙ PDF / Print</button>'+
+    '<button class="ghost" onclick="downloadCSV()">↓ CSV (Excel)</button></div>'+
+    '<p style="color:var(--muted);font-size:13px">For PDF: tap PDF / Print, then choose “Save as PDF”.</p></div>';
+  h+='<div class="card"><h2>Sairam Castalloy — Report</h2>'+
+    '<p style="color:var(--muted);margin-top:-6px">'+new Date().toLocaleString("en-IN")+
+    (F.from||F.to?' · '+(F.from||"…")+' to '+(F.to||"…"):"")+'</p>';
+  if(show("stock"))h+='<h3>Stock by grade</h3>'+table(["Material","Grade","Stock"],
+    stockRows().map(function(r){return[r.material,r.grade,kg(r.qty)]}));
+  if(show("entries"))h+='<h3>Inward / Outward</h3>'+table(
+    ["Date","Type","Material","Grade","Qty","Party"],
+    entries.map(function(e){return[e.date,e.type,e.material,e.grade,kg(e.qty),e.party]}));
+  if(role==="admin"&&show("bills"))h+='<h3>Sale / Purchase</h3>'+table(
+    ["Type","Party","Bill","Amount","Paid","Pending","Due"],
+    bills.map(function(b){return[b.type,b.party,b.bill,inr(b.amount),inr(b.paid),
+      inr(pending(b)),b.due]}));
+  if(show("production"))h+='<h3>Production</h3>'+table(
+    ["Date","Shift","Employee","Part","OK","Reject"],
+    prod.map(function(p){return[p.date,p.shift,p.name,p.part,p.ok,p.reject]}));
+  h+='</div>';
+  if(role==="admin")h+='<div class="card noprint"><h2>Settings</h2>'+
+    '<label>Low-stock alert below (kg)</label><div class="row">'+
+    '<input id="set-low" type="number" value="'+lowLimit()+'">'+
+    '<button class="ghost" onclick="setLow()">Save</button></div>'+
+    '<label>Employee PIN</label><div class="row"><input id="set-emp" type="password" inputmode="numeric" placeholder="New employee PIN">'+
+    '<button class="ghost" onclick="setEmpPin()">Set</button></div>'+
+    '<label>Change Admin PIN</label><div class="row"><input id="set-admin" type="password" inputmode="numeric" placeholder="New admin PIN">'+
+    '<button class="ghost" onclick="changeAdminPin()">Change</button></div>'+
+    '<h3>Backup</h3><div class="row"><button class="ghost" onclick="backup()">↓ Download backup</button>'+
+    '<button class="ghost" onclick="document.getElementById(\\'restoreFile\\').click()">↑ Restore backup</button></div>'+
+    '<input id="restoreFile" type="file" accept=".json" style="display:none" onchange="restore(this)"></div>';
+  return h;
+}
+function table(head,rows){
+  if(!rows.length)return '<p class="empty">No records.</p>';
+  return '<div style="overflow-x:auto"><table><tr>'+head.map(function(x){
+    return '<th>'+x+'</th>'}).join("")+'</tr>'+rows.map(function(r){
+    return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>'}).join("")+'</tr>'}).join("")+
+    '</table></div>';
+}
+function download(name,text,type){
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([text],{type:type}));a.download=name;a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
+}
+function csv(rows){return rows.map(function(r){return r.map(function(c){
+  return '"'+String(c==null?"":c).replace(/"/g,'""')+'"'}).join(",")}).join("\\n")}
+function downloadCSV(){
+  var out=[["Sairam Castalloy report",today()],[""],["STOCK"],["Material","Grade","Kg"]];
+  stockRows().forEach(function(r){out.push([r.material,r.grade,r.qty])});
+  out.push([],["INWARD / OUTWARD"],["Date","Type","Material","Grade","Kg","Party","Rate"]);
+  S.entries.filter(function(e){return inRange(e.date)}).forEach(function(e){
+    out.push([e.date,e.type,e.material,e.grade,e.qty,e.party,role==="admin"?e.rate:""])});
+  if(role==="admin"){out.push([],["BILLS"],["Type","Party","Bill","Amount","Paid","Pending","Due"]);
+    S.bills.forEach(function(b){out.push([b.type,b.party,b.bill,b.amount,b.paid,pending(b),b.due])})}
+  out.push([],["PRODUCTION"],["Date","Shift","Employee","Part","OK","Reject","Remarks"]);
+  S.production.filter(function(p){return inRange(p.date)}).forEach(function(p){
+    out.push([p.date,p.shift,p.name,p.part,p.ok,p.reject,p.remarks])});
+  download("sairam-report-"+today()+".csv",csv(out),"text/csv");toast("CSV downloaded");
+}
+function setLow(){S.settings.lowStock=+$("set-low").value||100;save("Low-stock limit saved")}
+async function setEmpPin(){
+  if(!$("set-emp").value)return toast("Enter a PIN");
+  await api("/api/setpin","POST",{pin:$("set-emp").value});toast("Employee PIN set");
+}
+async function changeAdminPin(){
+  if(!$("set-admin").value)return toast("Enter a new PIN");
+  await api("/api/change-pin","POST",{pin:$("set-admin").value});
+  toast("Admin PIN changed");
+}
+function backup(){download("sairam-backup-"+today()+".json",
+  JSON.stringify({entries:S.entries,bills:S.bills,production:S.production,
+    settings:S.settings},null,2),"application/json");toast("Backup downloaded")}
+function restore(input){
+  var f=input.files[0];if(!f)return;
+  f.text().then(function(t){var j=JSON.parse(t);
+    if(!confirm("Restore backup? Current records will be replaced."))return;
+    S.entries=j.entries||[];S.bills=j.bills||[];S.production=j.production||[];
+    S.settings=j.settings||{};save("Backup restored");
+  }).catch(function(){toast("Invalid backup file")});
+}
 load();
 </script></body></html>`;
-async function hash(s){let b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
-const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json'}});
-async function getState(env){return JSON.parse(await env.DATA.get('state')||'{"entries":[],"bills":[],"production":[]}')}
-async function session(env,req){let t=req.headers.get('x-token');if(!t)return null;let s=await env.DATA.get('sess:'+t);return s?JSON.parse(s):null}
-export default{async fetch(req,env){let u=new URL(req.url);
-if(u.pathname=='/')return new Response(HTML,{headers:{'content-type':'text/html;charset=utf-8'}});
-if(u.pathname=='/api/setup'&&req.method=='POST'){let s=await getState(env);if(s.admin)return J({error:'Admin already set'},400);let b=await req.json(),pin=b.pin||b.pass;if(!pin)return J({error:'PIN required'},400);s.admin={hash:await hash('admin:'+pin)};await env.DATA.put('state',JSON.stringify(s));return J({ok:true})}
-if(u.pathname=='/api/login'&&req.method=='POST'){let s=await getState(env),b=await req.json(),pin=b.pin||b.pass||'';
- if(b.role=='admin'){if(!s.admin||s.admin.hash!=await hash('admin:'+pin))return J({error:'Wrong admin PIN'},401)}
- else if(s.empPinHash&&s.empPinHash!=await hash('pin:'+pin))return J({error:'Wrong employee PIN'},401);
- let token=crypto.randomUUID();await env.DATA.put('sess:'+token,JSON.stringify({role:b.role}),{expirationTtl:86400*7});return J({token})}
-let sess=await session(env,req);if(!sess)return J({error:'Login required'},401);
-if(u.pathname=='/api/state'){let s=await getState(env);delete s.admin;delete s.empPinHash;if(sess.role!='admin'){s.bills=[];s.entries=s.entries.map(e=>({...e,rate:null}))}return J({state:s,role:sess.role})}
-if(u.pathname=='/api/setpin'&&req.method=='POST'){if(sess.role!='admin')return J({error:'Admin only'},403);let s=await getState(env),b=await req.json();s.empPinHash=await hash('pin:'+b.pin);await env.DATA.put('state',JSON.stringify(s));return J({ok:true})}
-if(u.pathname=='/api/save'&&req.method=='POST'){let old=await getState(env),b=await req.json(),s=b.state;s.admin=old.admin;s.empPinHash=old.empPinHash;if(sess.role!='admin'){s.bills=old.bills;let rates={};old.entries.forEach((e,i)=>rates[i]=e.rate);s.entries=s.entries.map((e,i)=>({...e,rate:rates[i]??null}))}await env.DATA.put('state',JSON.stringify(s));return J({ok:true})}
-return J({error:'Not found'},404)}};
+
+// ---------------------------------------------------------------------------
+// 2. HELPERS
+// ---------------------------------------------------------------------------
+const json = (obj, status = 200) =>
+  new Response(JSON.stringify(obj), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+
+async function hash(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const EMPTY = { entries: [], bills: [], production: [], settings: {} };
+
+async function getState(env) {
+  try {
+    return { ...EMPTY, ...JSON.parse((await env.DATA.get("state")) || "{}") };
+  } catch {
+    return { ...EMPTY };
+  }
+}
+const putState = (env, state) => env.DATA.put("state", JSON.stringify(state));
+
+async function getSession(env, req) {
+  const token = req.headers.get("x-token");
+  if (!token) return null;
+  const raw = await env.DATA.get("sess:" + token);
+  return raw ? JSON.parse(raw) : null;
+}
+
+/** Employee saves may only APPEND entries/production — never edit or delete. */
+function isAppendOnly(oldList, newList) {
+  if (!Array.isArray(newList) || newList.length < oldList.length) return false;
+  return oldList.every(
+    (item, i) => JSON.stringify({ ...item, rate: null }) ===
+                 JSON.stringify({ ...newList[i], rate: null })
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 3. API ROUTES
+// ---------------------------------------------------------------------------
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+
+    if (path === "/") {
+      return new Response(HTML, {
+        headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+    if (path === "/manifest.json") {
+      return json({
+        name: "Sairam Castalloy", short_name: "Sairam", start_url: "/",
+        display: "standalone", background_color: "#f6f6f4", theme_color: "#ffffff",
+        icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
+      });
+    }
+    if (path === "/icon.svg") {
+      return new Response(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">` +
+        `<rect width="100" height="100" rx="22" fill="#1a1a1a"/>` +
+        `<text x="50" y="68" font-size="56" font-family="sans-serif" font-weight="700" ` +
+        `fill="#fff" text-anchor="middle">S</text></svg>`,
+        { headers: { "content-type": "image/svg+xml" } }
+      );
+    }
+
+    // First-time admin PIN setup (only while no admin exists)
+    if (path === "/api/setup" && req.method === "POST") {
+      const state = await getState(env);
+      if (state.admin) return json({ error: "Admin PIN already set" }, 400);
+      const { pin } = await req.json().catch(() => ({}));
+      if (!pin) return json({ error: "PIN required" }, 400);
+      state.admin = { hash: await hash("admin:" + pin) };
+      await putState(env, state);
+      return json({ ok: true });
+    }
+
+    // PIN-only login: admin PIN or employee PIN, no ID
+    if (path === "/api/login" && req.method === "POST") {
+      const state = await getState(env);
+      const { role, pin = "" } = await req.json().catch(() => ({}));
+      if (role === "admin") {
+        if (!state.admin || state.admin.hash !== (await hash("admin:" + pin)))
+          return json({ error: "Wrong admin PIN" }, 401);
+      } else if (role === "employee") {
+        if (state.empPinHash && state.empPinHash !== (await hash("pin:" + pin)))
+          return json({ error: "Wrong employee PIN" }, 401);
+      } else {
+        return json({ error: "Invalid role" }, 400);
+      }
+      const token = crypto.randomUUID();
+      await env.DATA.put("sess:" + token, JSON.stringify({ role }),
+        { expirationTtl: 86400 * 7 });
+      return json({ token });
+    }
+
+    // Everything below needs a session
+    const session = await getSession(env, req);
+    if (!session) return json({ error: "Login required" }, 401);
+    const isAdmin = session.role === "admin";
+
+    if (path === "/api/logout" && req.method === "POST") {
+      await env.DATA.delete("sess:" + req.headers.get("x-token"));
+      return json({ ok: true });
+    }
+
+    if (path === "/api/state") {
+      const state = await getState(env);
+      delete state.admin;
+      delete state.empPinHash;
+      if (!isAdmin) {
+        state.bills = [];
+        state.entries = state.entries.map((e) => ({ ...e, rate: null }));
+      }
+      return json({ state, role: session.role });
+    }
+
+    if (path === "/api/setpin" && req.method === "POST") {
+      if (!isAdmin) return json({ error: "Admin only" }, 403);
+      const { pin } = await req.json().catch(() => ({}));
+      if (!pin) return json({ error: "PIN required" }, 400);
+      const state = await getState(env);
+      state.empPinHash = await hash("pin:" + pin);
+      await putState(env, state);
+      return json({ ok: true });
+    }
+
+    if (path === "/api/change-pin" && req.method === "POST") {
+      if (!isAdmin) return json({ error: "Admin only" }, 403);
+      const { pin } = await req.json().catch(() => ({}));
+      if (!pin) return json({ error: "PIN required" }, 400);
+      const state = await getState(env);
+      state.admin = { hash: await hash("admin:" + pin) };
+      await putState(env, state);
+      return json({ ok: true });
+    }
+
+    if (path === "/api/save" && req.method === "POST") {
+      const old = await getState(env);
+      const { state } = await req.json().catch(() => ({}));
+      if (!state) return json({ error: "No state" }, 400);
+
+      // Credentials/settings are never taken from the client as-is
+      state.admin = old.admin;
+      state.empPinHash = old.empPinHash;
+      state.entries = Array.isArray(state.entries) ? state.entries : [];
+      state.production = Array.isArray(state.production) ? state.production : [];
+      state.bills = Array.isArray(state.bills) ? state.bills : [];
+      state.settings = state.settings || {};
+
+      if (!isAdmin) {
+        // Employees: bills/rates/settings untouched, records append-only
+        if (!isAppendOnly(old.entries, state.entries) ||
+            !isAppendOnly(old.production, state.production)) {
+          return json({ error: "Employees can only add new records" }, 403);
+        }
+        state.bills = old.bills;
+        state.settings = old.settings || {};
+        const rates = old.entries.map((e) => e.rate);
+        state.entries = state.entries.map((e, i) => ({ ...e, rate: rates[i] ?? null }));
+      }
+      await putState(env, state);
+      return json({ ok: true });
+    }
+
+    return json({ error: "Not found" }, 404);
+  },
+};
