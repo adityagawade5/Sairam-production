@@ -3,9 +3,9 @@ let S=null,role=null,token=localStorage.token||'',tab='home';
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function api(p,m='GET',b){let r=await fetch(p,{method:m,headers:{'content-type':'application/json','x-token':token},body:b?JSON.stringify(b):undefined});let j=await r.json();if(!r.ok)throw Error(j.error||'Error');return j}
 async function load(){try{let j=await api('/api/state');S=j.state;role=j.role;render()}catch(e){login()}}
-function login(){ $('app').innerHTML='<div class=card><h2>Login</h2><p>First time? Set Admin ID & password, then Login as Admin.</p><input id=aid placeholder="Admin ID"><input id=ap type=password placeholder="Admin password / Employee PIN"><button onclick=setup()>Set Admin (first time)</button><button onclick=doLogin("admin")>Admin Login</button><button onclick=doLogin("employee")>Employee Login (PIN if set)</button><p id=msg></p></div>'}
-async function setup(){try{await api('/api/setup','POST',{id:$('aid').value,pass:$('ap').value});$('msg').textContent='Admin set. Now Admin Login.'}catch(e){$('msg').textContent=e.message}}
-async function doLogin(r){try{let j=await api('/api/login','POST',{role:r,id:$('aid').value,pass:$('ap').value});token=j.token;localStorage.token=token;load()}catch(e){$('msg').textContent=e.message}}
+function login(){ $('app').innerHTML='<div class=card><h2>Login</h2><p>Enter PIN only \u2014 no ID needed.</p><input id=ap type=password inputmode=numeric placeholder="PIN"><button onclick=doLogin("admin")>Admin Login</button><button onclick=doLogin("employee")>Employee Login</button><button onclick=setup()>Set Admin PIN (first time)</button><p id=msg></p></div>'}
+async function setup(){try{await api('/api/setup','POST',{pin:$('ap').value});$('msg').textContent='Admin PIN set. Now Admin Login.'}catch(e){$('msg').textContent=e.message}}
+async function doLogin(r){try{let j=await api('/api/login','POST',{role:r,pin:$('ap').value});token=j.token;localStorage.token=token;load()}catch(e){$('msg').textContent=e.message}}
 async function save(){await api('/api/save','POST',{state:S});render()}
 function stock(){let m={};S.entries.forEach(e=>{let k=e.material+'|'+(e.grade||'Grade not set');m[k]=(m[k]||0)+(e.type=='inward'?+e.qty:-+e.qty)});return m}
 function alerts(){let t=new Date().toISOString().slice(0,10),a=[];Object.entries(stock()).forEach(([k,v])=>{if(v<100)a.push('<p class=yellow>Low stock: '+esc(k)+' = '+v+' kg. Order material.</p>')});if(role=='admin')S.bills.filter(b=>b.type=='sale'&&b.amount-b.paid>0).sort((x,y)=>x.due.localeCompare(y.due)).forEach(b=>{let cls=b.due<t?'red':'yellow';a.push('<p class='+cls+'>Payment '+(b.due<t?'OVERDUE':'due '+b.due)+': '+esc(b.party)+' ₹'+(b.amount-b.paid)+' pending (Bill '+esc(b.bill)+')</p>')});return a.join('')||'<p>No alerts.</p>'}
@@ -31,10 +31,10 @@ async function getState(env){return JSON.parse(await env.DATA.get('state')||'{"e
 async function session(env,req){let t=req.headers.get('x-token');if(!t)return null;let s=await env.DATA.get('sess:'+t);return s?JSON.parse(s):null}
 export default{async fetch(req,env){let u=new URL(req.url);
 if(u.pathname=='/')return new Response(HTML,{headers:{'content-type':'text/html;charset=utf-8'}});
-if(u.pathname=='/api/setup'&&req.method=='POST'){let s=await getState(env);if(s.admin)return J({error:'Admin already set'},400);let b=await req.json();if(!b.id||!b.pass)return J({error:'ID and password required'},400);s.admin={id:b.id,hash:await hash(b.id+':'+b.pass)};await env.DATA.put('state',JSON.stringify(s));return J({ok:true})}
-if(u.pathname=='/api/login'&&req.method=='POST'){let s=await getState(env),b=await req.json();
- if(b.role=='admin'){if(!s.admin||s.admin.id!=b.id||s.admin.hash!=await hash(b.id+':'+b.pass))return J({error:'Wrong admin ID/password'},401)}
- else if(s.empPinHash&&s.empPinHash!=await hash('pin:'+b.pass))return J({error:'Wrong employee PIN'},401);
+if(u.pathname=='/api/setup'&&req.method=='POST'){let s=await getState(env);if(s.admin)return J({error:'Admin already set'},400);let b=await req.json(),pin=b.pin||b.pass;if(!pin)return J({error:'PIN required'},400);s.admin={hash:await hash('admin:'+pin)};await env.DATA.put('state',JSON.stringify(s));return J({ok:true})}
+if(u.pathname=='/api/login'&&req.method=='POST'){let s=await getState(env),b=await req.json(),pin=b.pin||b.pass||'';
+ if(b.role=='admin'){if(!s.admin||s.admin.hash!=await hash('admin:'+pin))return J({error:'Wrong admin PIN'},401)}
+ else if(s.empPinHash&&s.empPinHash!=await hash('pin:'+pin))return J({error:'Wrong employee PIN'},401);
  let token=crypto.randomUUID();await env.DATA.put('sess:'+token,JSON.stringify({role:b.role}),{expirationTtl:86400*7});return J({token})}
 let sess=await session(env,req);if(!sess)return J({error:'Login required'},401);
 if(u.pathname=='/api/state'){let s=await getState(env);delete s.admin;delete s.empPinHash;if(sess.role!='admin'){s.bills=[];s.entries=s.entries.map(e=>({...e,rate:null}))}return J({state:s,role:sess.role})}
