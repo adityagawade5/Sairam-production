@@ -27,6 +27,7 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
 - **Automatic dated backups** (first change of each day + daily cron),
   restore from Report tab; manual backup download/restore too
 - Installable on phone home screen (Add to Home Screen)
+- Loading + error/retry fallback (never a blank page), light colour scheme forced for iPhone dark mode
 
 ## Access & safety
 - **Admin:** PIN only (no ID) — full access

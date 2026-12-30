@@ -23,18 +23,19 @@ const HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light only">
 <title>Sairam Castalloy</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.svg">
 <style>
-:root{
+:root{color-scheme:light only;
   --bg:#f6f6f4; --card:#fff; --ink:#1a1a1a; --muted:#737373; --line:#e7e5e0;
   --accent:#e4570b; --accent-soft:#fff1e8; --green:#15803d; --green-soft:#eaf7ee;
   --red:#dc2626; --red-soft:#fdecec; --amber:#b45309; --amber-soft:#fef6e0;
   --radius:16px; --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--ink);
+html{background:var(--bg)}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
   font-size:15px;line-height:1.45}
 header{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);
@@ -122,12 +123,26 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line)}
   <div><h1>Sairam Castalloy</h1><small id="sub">Stock · Bills · Production</small></div>
   <div class="sp"></div><span id="lockBtn"></span>
 </div></header>
-<main id="app"></main>
+<main id="app"><div class="card" id="boot" style="text-align:center;padding:36px 16px">
+<h2>Loading…</h2><p style="color:var(--muted);margin:0">Sairam Castalloy app khul raha hai, ek second.</p></div></main>
+<script>
+window.__bootError=function(msg){var a=document.getElementById("app");if(!a)return;
+a.innerHTML='<div class="card" style="text-align:center;padding:32px 16px"><h2>App load nahi hua</h2>'+
+'<p style="color:var(--muted)">'+(msg||"Internet check karke dobara try karo.")+'</p>'+
+'<button class="primary wide" onclick="location.reload()">Reload karo</button></div>'};
+window.__bootTimer=setTimeout(function(){
+if(document.getElementById("boot"))window.__bootError("Load hone mein time lag raha hai. Internet check karke reload karo.")},12000);
+window.addEventListener("error",function(){
+if(document.getElementById("boot"))window.__bootError("Kuch gadbad ho gayi. Reload karo, data safe hai.")});
+</script>
 <div id="toast"></div>
 <script>
 "use strict";
 // ----- tiny helpers ---------------------------------------------------------
-var S=null, role=null, actor="", tab="home", token=localStorage.getItem("token")||"";
+var storeGet=function(k){try{return localStorage.getItem(k)}catch(e){return null}};
+var storeSet=function(k,v){try{localStorage.setItem(k,v)}catch(e){}};
+var storeDel=function(k){try{localStorage.removeItem(k)}catch(e){}};
+var S=null, role=null, actor="", tab="home", token=storeGet("token")||"";
 var editing=null, payFor=null; // {kind,id,rev,record} / bill id
 var F={q:"",type:"all",grade:"all",bill:"all",shift:"all",pdate:"",from:"",to:"",rtype:"all"};
 var GRADES=["LM2","LM4","LM5","LM6","LM9","LM13","LM16","LM20","LM24","LM25","LM27",
@@ -144,11 +159,15 @@ var normGrade=function(g){return String(g||"").toUpperCase().replace(/[^A-Z0-9]/
 function toast(m){var t=$("toast");t.textContent=m;t.className="show";
   setTimeout(function(){t.className=""},3000)}
 async function api(path,method,body){
-  var r;
-  try{r=await fetch(path,{method:method||"GET",
+  var r,ctl=null,timer=null;
+  try{if(window.AbortController){ctl=new AbortController();
+      timer=setTimeout(function(){ctl.abort()},10000)}
+    r=await fetch(path,{method:method||"GET",
     headers:{"content-type":"application/json","x-token":token},
+    signal:ctl?ctl.signal:undefined,
     body:body?JSON.stringify(body):undefined});}
   catch(e){var er=new Error("No internet connection");er.offline=true;throw er}
+  finally{if(timer)clearTimeout(timer)}
   var j=await r.json().catch(function(){return{}});
   if(r.status===401&&path!=="/api/login"&&path!=="/api/setup"){
     clearSession();loginView("Session expired. Please login again.");
@@ -160,11 +179,11 @@ async function api(path,method,body){
 function clearSession(){
   token="";role=null;actor="";S=null;tab="home";editing=null;payFor=null;
   F={q:"",type:"all",grade:"all",bill:"all",shift:"all",pdate:"",from:"",to:"",rtype:"all"};
-  localStorage.removeItem("token");
+  storeDel("token");
 }
 // ----- offline queue ----------------------------------------------------------
-var queue=[];try{queue=JSON.parse(localStorage.getItem("opQueue")||"[]")}catch(e){queue=[]}
-function saveQueue(){localStorage.setItem("opQueue",JSON.stringify(queue))}
+var queue=[];try{queue=JSON.parse(storeGet("opQueue")||"[]")}catch(e){queue=[]}
+function saveQueue(){storeSet("opQueue",JSON.stringify(queue))}
 async function mutate(op,msg){
   try{await api("/api/record","POST",op);await load();if(msg)toast(msg);return true}
   catch(e){
@@ -290,7 +309,7 @@ async function doLogin(){
   if(!pin){$("msg").textContent="Enter your PIN";return}
   var btn=$("loginBtn");btn.disabled=true;btn.textContent="Checking…";
   try{var j=await api("/api/login","POST",{role:window._loginRole,pin:pin});
-    token=j.token;localStorage.setItem("token",token);tab="home";
+    token=j.token;storeSet("token",token);tab="home";
     history.replaceState(null,"","/");await load();}
   catch(e){$("msg").textContent=e.message;$("pin").value="";$("pin").focus()}
   finally{var b=$("loginBtn");if(b){b.disabled=false;b.textContent="Login"}}
@@ -302,14 +321,25 @@ async function lock(){
   clearSession();history.replaceState(null,"","/");
   loginView("Logged out successfully.");toast("Logged out");
 }
+function errorView(msg){
+  $("app").innerHTML='<div class="card" style="text-align:center;padding:32px 16px">'+
+  '<h2>App load nahi hua</h2><p style="color:var(--muted)">'+esc(msg)+'</p>'+
+  '<button class="primary wide" onclick="load()">Dobara try karo</button>'+
+  '<button class="ghost wide" onclick="clearSession();loginView()">Login page par jao</button></div>';
+}
 async function load(){
   if(!token){loginView();return}
-  try{var j=await api("/api/state");S=j.state;role=j.role;actor=j.actor||role;
+  if(!S)$("app").innerHTML='<div class="card" id="boot" style="text-align:center;padding:36px 16px">'+
+    '<h2>Loading…</h2><p style="color:var(--muted);margin:0">Data aa raha hai, ek second.</p></div>';
+  try{var j=await api("/api/state");S=j.state||{};role=j.role;actor=j.actor||role;
     ["entries","bills","production","employees","parts","trash","activity","logins","backups"]
-      .forEach(function(k){S[k]=S[k]||[]});
+      .forEach(function(k){if(!Array.isArray(S[k]))S[k]=[]});
     S.settings=S.settings||{};render();syncQueue();}
-  catch(e){if(token&&!e.offline)loginView("Could not load. Check internet and refresh.");
-    else if(token)toast("Offline — showing queue, will sync when network returns")}
+  catch(e){
+    if(!token)return; // 401 already sent us to the login screen
+    if(S){toast(e.offline?"Offline — purana data dikha raha hu, sync baad mein hoga":e.message);render()}
+    else errorView(e.offline?"Internet nahi mil raha. Connection check karke dobara try karo.":e.message);
+  }
 }
 
 // ----- shell ----------------------------------------------------------------
@@ -323,7 +353,10 @@ function render(){
   var tabs=TABS.filter(function(t){return role==="admin"||t[0]!=="bills"});
   var views={home:vHome,stock:vStock,entries:vEntries,bills:vBills,
     production:vProduction,report:vReport};
-  $("app").innerHTML=views[tab]()+ '<nav><div class="in">'+tabs.map(function(t){
+  var bodyHtml;
+  try{bodyHtml=views[tab]()}
+  catch(e){errorView("Page dikhane mein gadbad ho gayi. Dobara try karo.");return}
+  $("app").innerHTML=bodyHtml+ '<nav><div class="in">'+tabs.map(function(t){
     return '<button class="'+(tab===t[0]?"on":"")+'" onclick="go(\\''+t[0]+'\\')">'+
       '<span class="ic">'+t[1]+'</span>'+t[2]+'</button>'}).join("")+'</div></nav>';
   wireSeg("eSeg","_etype");wireSeg("bSeg","_btype");wireSeg("pSeg","_shift");
@@ -335,6 +368,7 @@ function render(){
 function wireSeg(id,key){
   var box=$(id);if(!box)return;
   var btns=box.querySelectorAll("button");
+  if(!btns.length)return;
   if(!window[key])window[key]=btns[0].dataset.t;
   btns.forEach(function(b){
     b.classList.toggle("on",b.dataset.t===window[key]);
@@ -679,7 +713,7 @@ async function renamePart(id,oldName){
   catch(e){toast(e.message)}
 }
 async function deletePart(id,name){
-  if(!confirm("Delete part \""+name+"\" from the list?\\n"+
+  if(!confirm("Delete part '"+name+"' from the list?\\n"+
     "Old production records will stay as they are."))return;
   try{await partApi({action:"delete",id:id},"Part deleted: "+name)}
   catch(e){toast(e.message)}
