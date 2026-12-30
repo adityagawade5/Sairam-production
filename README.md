@@ -42,6 +42,13 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
   cached), version check on open/focus/every 5 min, open apps auto-reload
   to the newest deployed version — changes reflect immediately
 - Loading + error/retry fallback (never a blank page), light colour scheme forced for iPhone dark mode
+- **Fully responsive (320px phone → desktop):** bottom menu always fits
+  (equal columns, labels never go off-screen), header title truncates
+  instead of pushing Install/Logout out, form rows wrap/stack on small
+  screens, long names/amounts wrap inside cards, report tables scroll
+  sideways *inside* their card only — no page-level horizontal scroll.
+  Verified in a real browser harness at 320/360/390/768/1024px on every
+  tab + login with long-name test data (zero overflow)
 
 ## Access & safety
 - **Admin:** PIN only (no ID) — full access

@@ -20,7 +20,7 @@
  */
 
 // App version — bump on every deploy; open apps auto-reload to it.
-const VERSION = "v2026-12-30-pwa5";
+const VERSION = "v2026-12-30-pwa6";
 
 // PWA icons generated from company SC logo (white SC on dark charcoal)
 const ICON_192 =
@@ -580,109 +580,172 @@ window.addEventListener("appinstalled",function(){
   --accent:#e4570b; --accent-soft:#fff1e8; --green:#15803d; --green-soft:#eaf7ee;
   --red:#dc2626; --red-soft:#fdecec; --amber:#b45309; --amber-soft:#fef6e0;
   --radius:16px; --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.04);
+  --page:min(860px,100%); --pad:16px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{background:var(--bg)}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);
+html{background:var(--bg);overflow-x:clip}
+body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
-  font-size:15px;line-height:1.45}
+  font-size:15px;line-height:1.45;overflow-x:clip;overflow-wrap:break-word}
+img{max-width:100%}
 header{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.92);
   backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-.bar{max-width:860px;margin:auto;padding:12px 16px;display:flex;align-items:center;gap:10px}
+.bar{width:var(--page);margin:auto;display:flex;align-items:center;gap:10px;
+  padding:12px max(var(--pad),env(safe-area-inset-right)) 12px max(var(--pad),env(safe-area-inset-left))}
 .logo{width:34px;height:34px;border-radius:10px;background:#171615;color:#fff;
   display:grid;place-items:center;font-weight:700;font-size:15px;overflow:hidden;flex:0 0 auto}
 .logo img{width:100%;height:100%;display:block;object-fit:contain;padding:5px}
-#installBar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));
-  z-index:40;max-width:560px;margin:auto;background:#171615;color:#fff;border-radius:18px;
-  padding:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);display:none}
+.brand{flex:1 1 auto;min-width:0}
+.bar h1{font-size:16px;margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .sp{display:none}
+#installBtn,#lockBtn{flex:0 0 auto}
+#installBtn:empty,#lockBtn:empty{display:none}
+#installBtn button,#lockBtn button{white-space:nowrap}
+#installBar{position:fixed;z-index:40;max-width:560px;margin:auto;background:#171615;color:#fff;
+  border-radius:18px;padding:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);display:none;
+  left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));
+  bottom:calc(12px + env(safe-area-inset-bottom))}
 #installBar.show{display:block}
-#installBar .in{display:flex;gap:12px;align-items:center}
+#installBar .in{display:flex;gap:12px;align-items:center;min-width:0}
+#installBar .in>div{min-width:0}
 #installBar img{width:48px;height:48px;border-radius:12px;flex:0 0 auto}
 #installBar .t{font-weight:700}
 #installBar .s{color:#cfcbc6;font-size:13px}
-#installBar .acts{display:flex;gap:10px;margin-top:12px}
-#installBar .acts button{flex:1}
+#installBar .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+#installBar .acts button{flex:1 1 120px;min-width:0}
 #installBar .later{background:#2c2a28;color:#fff}
 #installBar ol{margin:10px 0 0;padding-left:20px;color:#e8e4de;font-size:14px}
 #installBar ol b{color:#ffb042}
-.bar h1{font-size:16px;margin:0;line-height:1.15}
-.bar small{color:var(--muted);font-size:12px}
-.bar .sp{flex:1}
-main{max-width:860px;margin:auto;padding:16px 16px 96px}
+main{width:var(--page);margin:auto;min-width:0;
+  padding:16px max(var(--pad),env(safe-area-inset-right))
+          calc(92px + env(safe-area-inset-bottom))
+          max(var(--pad),env(safe-area-inset-left))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
-  box-shadow:var(--shadow);padding:16px;margin:0 0 14px}
-.card h2{font-size:15px;margin:0 0 12px}
+  box-shadow:var(--shadow);padding:16px;margin:0 0 14px;min-width:0;max-width:100%}
+.card h2{font-size:15px;margin:0 0 12px;overflow-wrap:anywhere}
 .card h3{font-size:13px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(min-width:640px){.grid{grid-template-columns:repeat(4,1fr)}}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(min-width:640px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
-  box-shadow:var(--shadow);padding:14px}
-.stat .n{font-size:22px;font-weight:700;letter-spacing:-.02em}
-.stat .l{color:var(--muted);font-size:12px;margin-top:2px}
+  box-shadow:var(--shadow);padding:14px;min-width:0}
+.stat .n{font-size:22px;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere;line-height:1.2}
+.stat .l{color:var(--muted);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
 label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
-input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);
-  border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-size:15px}
+input,select,textarea{width:100%;max-width:100%;min-width:0;padding:11px 12px;
+  border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);
+  font:inherit;font-size:16px;text-overflow:ellipsis}
 input:focus,select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 input[readonly]{background:#f3f2ef;color:var(--muted)}
-.row{display:flex;gap:10px}.row>*{flex:1}
+.row{display:flex;flex-wrap:wrap;gap:10px;min-width:0}
+.row>*{flex:1 1 140px;min-width:0}
+.row>button{flex:1 1 120px}
 button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:11px 16px;
-  background:var(--ink);color:#fff;cursor:pointer}
+  background:var(--ink);color:#fff;cursor:pointer;max-width:100%;white-space:normal}
 button:active{transform:scale(.98)}
 button.primary{background:var(--accent)}
 button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
-button.small{padding:7px 12px;font-size:13px;border-radius:10px}
+button.small{padding:7px 12px;font-size:13px;border-radius:10px;white-space:nowrap}
 button.danger{background:var(--red-soft);color:var(--red)}
 button.wide{width:100%;margin-top:14px}
-.seg{display:flex;background:#efeeea;border-radius:12px;padding:4px;gap:4px}
-.seg button{flex:1;background:transparent;color:var(--muted);padding:9px}
+.seg{display:flex;background:#efeeea;border-radius:12px;padding:4px;gap:4px;min-width:0}
+.seg button{flex:1 1 0;min-width:0;background:transparent;color:var(--muted);padding:9px 6px}
 .seg button.on{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
-.chip{white-space:nowrap;padding:7px 13px;border-radius:999px;border:1px solid var(--line);
-  background:#fff;color:var(--muted);font-weight:600;font-size:13px}
+.chips{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;max-width:100%;
+  padding:2px 0 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;white-space:nowrap;padding:7px 13px;border-radius:999px;
+  border:1px solid var(--line);background:#fff;color:var(--muted);font-weight:600;font-size:13px}
 .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.filterbar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;margin-top:10px;min-width:0}
+.filterbar .chips{flex:1 1 180px;min-width:0}
+.filterbar input[type=date]{flex:1 1 150px;width:auto}
+.item{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;
+  padding:12px 0;border-bottom:1px solid var(--line);min-width:0}
 .item:last-child{border-bottom:0;padding-bottom:2px}
-.item .grow{flex:1;min-width:0}
-.item .t{font-weight:600}
-.item .s{color:var(--muted);font-size:13px}
-.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.item .grow{flex:1 1 150px;min-width:0}
+.item .t{font-weight:600;overflow-wrap:anywhere}
+.item .s{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.item>button{flex:0 0 auto}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;
+  white-space:nowrap;max-width:100%}
 .b-in{background:var(--green-soft);color:var(--green)}
 .b-out{background:var(--accent-soft);color:var(--accent)}
 .b-red{background:var(--red-soft);color:var(--red)}
 .b-amber{background:var(--amber-soft);color:var(--amber)}
 .b-grey{background:#efeeea;color:var(--muted)}
 .amt{font-weight:700;white-space:nowrap}
-.alert{display:flex;gap:10px;padding:12px;border-radius:12px;margin-bottom:10px;font-size:14px}
+.alert{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px;
+  border-radius:12px;margin-bottom:10px;font-size:14px;overflow-wrap:anywhere}
 .alert.red{background:var(--red-soft)} .alert.amber{background:var(--amber-soft)}
 .empty{color:var(--muted);text-align:center;padding:22px 0}
-details{margin-top:6px} summary{color:var(--accent);font-weight:600;font-size:13px;cursor:pointer}
+details{margin-top:6px;min-width:0} summary{color:var(--accent);font-weight:600;font-size:13px;cursor:pointer}
 nav{position:fixed;left:0;right:0;bottom:0;z-index:10;background:rgba(255,255,255,.95);
   backdrop-filter:blur(8px);border-top:1px solid var(--line);
-  padding-bottom:env(safe-area-inset-bottom)}
-nav .in{max-width:860px;margin:auto;display:flex}
-nav button{flex:1;background:none;color:var(--muted);border-radius:0;padding:9px 2px 7px;
-  font-size:11px;font-weight:600}
+  padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+nav .in{width:var(--page);margin:auto;display:grid;grid-auto-flow:column;
+  grid-auto-columns:minmax(0,1fr)}
+nav button{min-width:0;background:none;color:var(--muted);border-radius:0;
+  padding:8px 1px 6px;font-size:clamp(9.5px,2.8vw,11px);font-weight:600;letter-spacing:-.01em}
 nav button .ic{display:block;font-size:19px;line-height:1.2}
+nav button .lbl{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 nav button.on{color:var(--accent)}
-.login{max-width:380px;margin:8vh auto 0}
+.login{width:min(380px,100%);margin:8vh auto 0;min-width:0}
 .login .logo{width:64px;height:64px;border-radius:18px;font-size:22px;margin-bottom:14px}
 .login .logo img{padding:9px}
 .pin{font-size:26px;letter-spacing:.35em;text-align:center;padding:14px}
-#toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);
-  background:var(--ink);color:#fff;padding:11px 18px;border-radius:999px;font-weight:600;
-  opacity:0;pointer-events:none;transition:.25s;z-index:20;max-width:90vw;text-align:center}
+#toast{position:fixed;left:50%;transform:translateX(-50%) translateY(20px);
+  bottom:calc(88px + env(safe-area-inset-bottom));width:max-content;
+  max-width:calc(100vw - 24px);background:var(--ink);color:#fff;padding:11px 18px;
+  border-radius:999px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;
+  z-index:20;text-align:center;overflow-wrap:anywhere}
 #toast.show{opacity:1;transform:translateX(-50%)}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-td,th{padding:8px 6px;border-bottom:1px solid var(--line)}
+.tableWrap{overflow-x:auto;overflow-y:hidden;max-width:100%;margin:0 -4px;padding:0 4px;
+  -webkit-overflow-scrolling:touch}
+table{width:100%;min-width:560px;border-collapse:collapse;font-size:14px}
+table.stockTable{min-width:0}
+th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;
+  letter-spacing:.04em;white-space:nowrap}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td{white-space:nowrap}
+table.stockTable td{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:480px){
+  :root{--pad:12px}
+  .bar{gap:8px;padding-top:10px;padding-bottom:10px}
+  .logo{width:30px;height:30px;border-radius:9px}
+  .bar h1{font-size:14px}
+  .bar small{font-size:11px}
+  #installBtn button,#lockBtn button{padding:6px 8px;font-size:12px;border-radius:9px}
+  main{padding-top:12px}
+  .card{padding:14px 12px;border-radius:14px}
+  .grid{gap:8px}
+  .stat{padding:11px}
+  .stat .n{font-size:18px}
+  .login{margin-top:4vh}
+  .pin{letter-spacing:.22em}
+  #installBar img{width:40px;height:40px}
+}
+@media(max-width:360px){
+  .bar small{display:none}
+  .stat .n{font-size:16px}
+  button.small{padding:6px 9px}
+}
+@media(min-width:768px){
+  :root{--pad:20px}
+  main{padding-top:20px}
+  .card{padding:18px}
+}
 @media print{
-  body{background:#fff} header,nav,.noprint,#toast{display:none!important}
-  main{padding:0;max-width:none} .card{box-shadow:none;border:0;padding:0}
+  body{background:#fff;overflow:visible} header,nav,.noprint,#toast,#installBar{display:none!important}
+  main{padding:0;width:auto;max-width:none} .card{box-shadow:none;border:0;padding:0}
+  .tableWrap{overflow:visible;margin:0;padding:0}
+  table{min-width:0;font-size:11px} td{white-space:normal;overflow-wrap:anywhere}
 }
 </style></head>
 <body>
 <header><div class="bar">
   <div class="logo"><img src="/logo-sc-white-v4.png" alt="Sairam Castalloy SC logo"></div>
-  <div><h1>Sairam Castalloy</h1><small id="sub">Stock · Bills · Production</small></div>
+  <div class="brand"><h1>Sairam Castalloy</h1><small id="sub">Stock · Bills · Production</small></div>
   <div class="sp"></div><span id="installBtn"></span><span id="lockBtn"></span>
 </div></header>
 <main id="app"><div class="card" id="boot" style="text-align:center;padding:36px 16px">
@@ -943,7 +1006,7 @@ function render(){
   catch(e){errorView("Page dikhane mein gadbad ho gayi. Dobara try karo.");return}
   $("app").innerHTML=bodyHtml+ '<nav><div class="in">'+tabs.map(function(t){
     return '<button class="'+(tab===t[0]?"on":"")+'" onclick="go(\\''+t[0]+'\\')">'+
-      '<span class="ic">'+t[1]+'</span>'+t[2]+'</button>'}).join("")+'</div></nav>';
+      '<span class="ic">'+t[1]+'</span><span class="lbl">'+t[2]+'</span></button>'}).join("")+'</div></nav>';
   wireSeg("eSeg","_etype");wireSeg("bSeg","_btype");wireSeg("pSeg","_shift");
   ["e-date","p-date","b-date","pay-date"].forEach(function(id){
     if($(id)&&!$(id).value)$(id).value=today()});
@@ -1042,10 +1105,10 @@ function vStock(){
     '<div class="chips" style="margin-top:10px">'+grades.map(function(g){
       return '<button class="chip '+(F.grade===g?"on":"")+'" onclick="F.grade=\\''+
         esc(g)+'\\';render()">'+(g==="all"?"All grades":esc(g))+'</button>'}).join("")+'</div>'+
-    (list.length?'<table><tr><th>Material</th><th>Grade</th><th style="text-align:right">Stock</th></tr>'+
+    (list.length?'<div class="tableWrap"><table class="stockTable"><tr><th>Material</th><th>Grade</th><th style="text-align:right">Stock</th></tr>'+
       list.map(function(r){return '<tr><td>'+esc(r.material)+'</td><td>'+esc(r.grade)+
         (r.qty<lowLimit()?' <span class="badge b-amber">Low</span>':"")+
-        '</td><td style="text-align:right"><b>'+kg(r.qty)+'</b></td></tr>'}).join("")+'</table>'
+        '</td><td style="text-align:right"><b>'+kg(r.qty)+'</b></td></tr>'}).join("")+'</table></div>'
       :'<p class="empty">Nothing found.</p>')+'</div>';
 }
 
@@ -1126,7 +1189,7 @@ function vBills(){
   var list=S.bills.slice().reverse().filter(function(b){
     return (F.bill==="all"||b.type===F.bill||(F.bill==="pending"&&pending(b)>0))&&
       match(b.party+" "+b.bill)});
-  var h='<div class="grid" style="grid-template-columns:1fr 1fr">'+
+  var h='<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">'+
     stat(inr(recv),"To receive (sale)")+stat(inr(pay),"To pay (purchase)")+'</div>'+
     '<div style="height:14px"></div>';
   h+='<div class="card"><h2>'+(editing&&editing.kind==="bills"?"Edit bill":"Add bill")+'</h2>'+
@@ -1433,7 +1496,7 @@ function vProduction(){
   var byEmp={};
   S.production.forEach(function(p){if(!byEmp[p.name])byEmp[p.name]={ok:0,rej:0};
     byEmp[p.name].ok+=+p.ok||0;byEmp[p.name].rej+=+p.reject||0});
-  return '<div class="grid" style="grid-template-columns:1fr 1fr">'+
+  return '<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">'+
     stat(d.ok+" OK","☀ Day shift today · "+d.rej+" reject")+
     stat(n.ok+" OK","☾ Night shift today · "+n.rej+" reject")+'</div>'+
     '<div style="height:14px"></div>'+
@@ -1459,12 +1522,12 @@ function vProduction(){
       :'<p class="empty">No production yet.</p>')+'</div>'+
     partsCard()+
     '<div class="card"><h2>History</h2>'+searchBox("Search employee or part…")+
-    '<div class="row" style="margin-top:10px"><div class="chips">'+
+    '<div class="filterbar"><div class="chips">'+
     [["all","All shifts"],["day","☀ Day"],["night","☾ Night"]].map(function(x){
       return '<button class="chip '+(F.shift===x[0]?"on":"")+'" onclick="F.shift=\\''+
         x[0]+'\\';render()">'+x[1]+'</button>'}).join("")+'</div>'+
     '<input type="date" value="'+esc(F.pdate)+
-    '" onchange="F.pdate=this.value;render()" style="max-width:170px"></div>'+
+    '" onchange="F.pdate=this.value;render()"></div>'+
     (list.length?list.map(function(p){
       return '<div class="item"><span class="badge b-grey">'+(p.shift==="night"?"☾ Night":"☀ Day")+
         '</span><div class="grow"><div class="t">'+esc(p.name)+' · '+esc(p.part)+'</div>'+
@@ -1646,7 +1709,7 @@ function adminCards(){
 }
 function table(head,rows){
   if(!rows.length)return '<p class="empty">No records.</p>';
-  return '<div style="overflow-x:auto"><table><tr>'+head.map(function(x){
+  return '<div class="tableWrap"><table><tr>'+head.map(function(x){
     return '<th>'+x+'</th>'}).join("")+'</tr>'+rows.map(function(r){
     return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>'}).join("")+'</tr>'}).join("")+
     '</table></div>';
@@ -1765,7 +1828,7 @@ window.addEventListener("popstate",function(){
   if(!token)loginView();else render()});
 
 // ----- PWA install + auto-update -------------------------------------------
-var APP_VERSION="v2026-12-30-pwa5";
+var APP_VERSION="v2026-12-30-pwa6";
 function isStandalone(){
   return (window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||
     window.navigator.standalone===true;
@@ -1779,7 +1842,7 @@ function installDismissed(){
 function updateInstallBtn(){
   var el=$("installBtn");if(!el)return;
   el.innerHTML=(!isStandalone()&&storeGet("pwaInstalled")!=="1")
-    ?'<button class="primary small" onclick="showInstall(true)">⬇ Install app</button>':"";
+    ?'<button class="primary small" onclick="showInstall(true)">⬇ Install</button>':"";
 }
 function hideInstall(){$("installBar").className=""}
 function dismissInstall(){
@@ -2205,7 +2268,7 @@ export class StockDO {
 // API calls are never cached. New version -> skipWaiting + claim ->
 // page reloads itself via controllerchange, so changes show immediately.
 const SW_JS = `
-const CACHE = "sairam-v2026-12-30-pwa5";
+const CACHE = "sairam-v2026-12-30-pwa6";
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
