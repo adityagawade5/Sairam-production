@@ -7,17 +7,22 @@ Modern, minimal, mobile-first Cloudflare Worker webapp (single file, no build st
 ## Features
 - Dashboard: total stock, grades, day/night production, pending payments, alerts
 - Daily summary card with **Copy for WhatsApp** (no auto-send; paste it yourself)
-- Raw material inward / outward, alloy grade-wise stock, fixed grade list
+- Raw material inward, alloy grade-wise stock, fixed grade list
   (LM6, LM24, ADC12…), grade spelling normalised (LM-6 = LM6)
-- **Outward by part (optional):** in the In / Out tab, Outward can select a
-  part from the parts list — weight per piece shows automatically, enter
-  pieces and total kg (pieces × weight/pc) auto-deducts from that part's
-  material/grade stock (snapshot on the record; edit/delete reverses it).
-  History and Report/CSV show part name, weight/pc, pieces and total kg.
-  "No part — material only" keeps plain kg outward working; parts without
-  weight/grade set are blocked until admin edits them in the Parts list
-- Validation: outward cannot exceed stock, paid cannot exceed bill amount,
-  duplicate bill numbers blocked, quantities checked
+- **Outward = dispatch only:** in the In / Out tab, Outward (dispatch)
+  selects a part from the parts list — weight per piece shows
+  automatically, enter dispatch pieces and total kg (pieces × weight/pc).
+  Dispatch deducts from **production OK balance** (ready stock =
+  produced OK − dispatched), **never from raw-material stock again**
+  (production already deducted the raw kg — no double minus).
+  **Production vs Dispatch card** (Home, In / Out and Production tabs,
+  plus Report/CSV and the daily summary) shows per part: produced OK,
+  dispatch pcs/kg and balance pcs. Dispatch beyond the balance is
+  blocked (admin can confirm-override for old ready stock, flagged);
+  a part is required for dispatch, and parts without weight/grade set
+  are blocked until admin edits them in the Parts list
+- Validation: dispatch cannot exceed production balance, paid cannot
+  exceed bill amount, duplicate bill numbers blocked, quantities checked
 - Sale / purchase bills with **bill date, GST rate**, due-date alerts for both
   sale (receive) and purchase (pay), party-wise outstanding
 - **Payment ledger**: every payment with date, mode (cash/UPI/bank/cheque),
